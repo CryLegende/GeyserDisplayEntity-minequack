@@ -113,6 +113,8 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     private ResolvableProfile headProfile;
     private String headSkin;
     private DisplayHeadEntity head;
+    // SkyHand: the head's skin is in the pack, so the block cube draws it with its real size and rotation
+    private boolean headAsCube;
     private Vector3f headPlacedAt;
     private float headFacing;
 
@@ -830,7 +832,11 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
         if (profile != null) {
             this.item = ItemData.AIR;
             this.itemBlock = null;
-            this.itemShape = null;
+            // SkyHand: the same head sent again keeps its cube (showHead returns early for an unchanged profile)
+            if (!(headAsCube && profile.equals(headProfile))) {
+                this.itemShape = null;
+                this.headAsCube = false;
+            }
             this.custom = false;
             this.mappingApplied = false;
             this.needHide = false;
@@ -958,12 +964,31 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
             if (headProfile != profile) return;
             Texture texture = resolved == null ? null : SkinManager.getTextureDataFromProfile(resolved, TextureType.SKIN);
             headSkin = texture == null ? DEFAULT_SKIN : texture.getURL();
+            // SkyHand: a skin the pack knows is drawn by the block cube, any other one by the upright skull entity
+            String hash = headSkin.substring(headSkin.lastIndexOf('/') + 1);
+            BlockShapes.Shape cube = texture == null ? null : BlockShapes.forHead(hash);
+            if (cube != null) {
+                if (head != null) {
+                    head.despawnEntity();
+                    head = null;
+                }
+                headAsCube = true;
+                itemShape = cube;
+                itemShapeIsStandIn = false;
+                if (valid) {
+                    if (kind != wantedKind()) respawn();
+                    else if (kind == Kind.BLOCK_CUBE) pushCube();
+                }
+                return;
+            }
+            if (texture != null) GeyserDisplayEntity.getExtension().noteUnknownHead(hash);
+            headAsCube = false;
             spawnHead();
         }));
     }
 
     private void spawnHead() {
-        if (!valid || headSkin == null) return;
+        if (!valid || headSkin == null || headAsCube) return;
 
         if (head == null) {
             head = new DisplayHeadEntity(session);
@@ -977,6 +1002,7 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     private void removeHead() {
         headProfile = null;
         headSkin = null;
+        headAsCube = false;
         if (head != null) {
             head.despawnEntity();
             head = null;

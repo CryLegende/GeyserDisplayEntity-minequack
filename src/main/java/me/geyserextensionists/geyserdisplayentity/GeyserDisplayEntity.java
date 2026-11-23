@@ -65,6 +65,11 @@ public class GeyserDisplayEntity implements Extension {
         } catch (IOException err) {
             logger().error("Couldn't load the block renderer's shapes; block displays fall back to falling blocks", err);
         }
+        try {
+            logger().info("Player heads drawn with their real size and rotation: " + BlockShapes.loadHeads(getClass().getClassLoader()));
+        } catch (IOException | RuntimeException err) {
+            logger().error("Couldn't load heads.tsv; player heads stay upright skulls", err);
+        }
         if (configManager.isDrawItemFrames()) loadDisplayTransforms();
     }
 
@@ -164,6 +169,20 @@ public class GeyserDisplayEntity implements Extension {
         }
 
         logger().info("Done");
+    }
+
+    // SkyHand: skins of player heads the pack doesn't have yet, one per line, for the next tools/heads_pack.py run
+    private final java.util.Set<String> unknownHeads = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public void noteUnknownHead(String hash) {
+        if (hash == null || hash.isEmpty() || !unknownHeads.add(hash)) return;
+        try {
+            Files.createDirectories(dataFolder());
+            Files.writeString(dataFolder().resolve("unknown-heads.txt"), hash + System.lineSeparator(), java.nio.charset.StandardCharsets.UTF_8,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException err) {
+            logger().warning("Couldn't write unknown-heads.txt: " + err);
+        }
     }
 
     @Subscribe

@@ -129,3 +129,8 @@ runs/
 # Construction MineQuack
 build-minequack/
 packs/
+
+# Construction SkyHand
+build-skyhand/
+build-cache/
+src/main/resources/heads.tsv

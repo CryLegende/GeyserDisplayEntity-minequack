@@ -91,6 +91,39 @@ public final class BlockShapes {
         }
     }
 
+    // SkyHand: player heads drawn by the block cube, keyed by skin hash (heads.tsv, written by tools/heads_pack.py)
+    private static final Map<String, Shape> heads = new HashMap<>();
+    // Java's player_head in an item display, in the item model's space before the display's half turn: an 8 px cube
+    // whose bottom is half a block below the origin (centred model: 8 is added back by the cube)
+    private static final float[] HEAD_FROM = {4, 0, 4};
+    private static final float[] HEAD_TO = {12, 8, 12};
+
+    public static int loadHeads(ClassLoader classLoader) throws IOException {
+        heads.clear();
+        try (InputStream stream = classLoader.getResourceAsStream("heads.tsv")) {
+            if (stream == null) return 0;
+            BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty() || line.startsWith("#")) continue;
+                String[] cols = line.split("\t", -1);
+                String[] ids = cols[1].trim().split(" ");
+                int[] faces = new int[6];
+                for (int i = 0; i < 6; i++) faces[i] = Integer.parseInt(ids[i]);
+                heads.put(cols[0], new Shape(HEAD_FROM, HEAD_TO, faces, false));
+            }
+        }
+        return heads.size();
+    }
+
+    /**
+     * SkyHand: the cube shape of a player head with this skin (the last part of its textures.minecraft.net URL), or
+     * null when the pack doesn't have its faces.
+     */
+    public static Shape forHead(String skinHash) {
+        return skinHash == null ? null : heads.get(skinHash.toLowerCase());
+    }
+
     // "facing=east,half=bottom" or "north=true|false"; "" and "*" match everything
     private static Map<String, String[]> parseCondition(String text, String separator) {
         Map<String, String[]> condition = new HashMap<>();
