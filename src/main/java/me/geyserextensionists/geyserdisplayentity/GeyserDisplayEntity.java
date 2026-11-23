@@ -1,5 +1,6 @@
 package me.geyserextensionists.geyserdisplayentity;
 
+import me.geyserextensionists.geyserdisplayentity.entity.HiddenFrameEntity;
 import me.geyserextensionists.geyserdisplayentity.entity.BlockDisplayEntity;
 import me.geyserextensionists.geyserdisplayentity.entity.FurnitureFrameEntity;
 import me.geyserextensionists.geyserdisplayentity.entity.ItemDisplayEntity;
@@ -166,6 +167,18 @@ public class GeyserDisplayEntity implements Extension {
             logger().info("Text displays: translation turned by the yaw");
         } catch (Throwable err) {
             logger().warning("Couldn't turn text display translations (Geyser's own text displays kept): " + err);
+        }
+
+        // SkyHand: invisible item frames show only their item (see HiddenFrameEntity), same factory swap
+        try {
+            java.lang.reflect.Field factory = EntityTypeDefinition.class.getDeclaredField("factory");
+            factory.setAccessible(true);
+            org.geysermc.geyser.entity.factory.EntityFactory<HiddenFrameEntity> frames = HiddenFrameEntity::new;
+            factory.set(VanillaEntities.ITEM_FRAME, frames);
+            factory.set(VanillaEntities.GLOW_ITEM_FRAME, frames);
+            logger().info("Item frames: invisible ones show only their item");
+        } catch (Throwable err) {
+            logger().warning("Couldn't hide invisible item frames (Geyser's own item frames kept): " + err);
         }
 
         logger().info("Done");

@@ -4,12 +4,13 @@ pack, so a head in an item display is drawn with its real size and rotation inst
 Usage: python -I heads_pack.py <pack in.mcpack> <pack out.mcpack> <hashes.txt> <skin cache dir> <heads.tsv out>
 
 hashes.txt: one skin hash per line (the last part of a textures.minecraft.net/texture/<hash> URL), more files can be
-merged before. Skins are downloaded once into the cache. heads.tsv: "<hash>\t<n> <s> <e> <w> <u> <d>", texture indices
+merged before. Skins are downloaded once into the cache. heads.tsv: "<hash>\t<n> <s> <e> <w> <u> <d>	<hat>", texture indices
 of the six faces, read by the extension (BlockShapes.loadHeads).
 
 Faces follow the item model's space before the item display's half turn: the face looks to +Z (south), the head's right
-side is on -X (west). Each face texture is 16 x 16 with the 8 x 8 face where Java's default UV of the box
-(4, 0, 4) - (12, 8, 12) samples it, the same rule the cube uses for blocks. The hat layer is drawn over the head.
+side is on -X (west). Each face texture is the 8 x 8 face itself, drawn whole on the box (flag 16 of geyser:b_flags,
+added to the cube's render controllers here). The hat layer is drawn over the head; Java draws it 0.25 px bigger on
+every side, so a head with a hat gets an 8.5 px box (last column of heads.tsv: 1).
 """
 import hashlib
 import io
@@ -26,8 +27,6 @@ PACK_IN, PACK_OUT, HASHES, CACHE, TSV = sys.argv[1:6]
 FACE_ORDER = ["north", "south", "east", "west", "up", "down"]
 # Skin regions (x, y) of the 8 x 8 head faces, for each box face in model space (front = south)
 SKIN = {"south": (8, 8), "north": (24, 8), "west": (0, 8), "east": (16, 8), "up": (8, 0), "down": (16, 0)}
-# Where the 8 x 8 face lands in the 16 x 16 texture (Java's default UV for the head box)
-SPOT = {"north": (4, 8), "south": (4, 8), "east": (4, 8), "west": (4, 8), "up": (4, 4), "down": (4, 4)}
 
 
 def skin(h):
@@ -52,23 +51,20 @@ def skin(h):
 
 
 def faces(img):
-    legacy = img.height == 32
-    hat_used = True
-    if legacy:
+    """The six 8 x 8 faces with the hat drawn over, and whether the hat layer shows anything."""
+    hat = img.crop((32, 0, 64, 16))
+    hat_used = any(a > 0 for *_, a in hat.getdata())
+    if img.height == 32 and not any(a < 128 for *_, a in hat.getdata()):
         # Java (doNotchTransparencyHack): a fully opaque hat area of an old 64 x 32 skin is no hat at all
-        hat = img.crop((32, 0, 64, 16))
-        hat_used = any(a < 128 for *_, a in hat.getdata())
+        hat_used = False
     out = {}
     for face in FACE_ORDER:
         x, y = SKIN[face]
         base = img.crop((x, y, x + 8, y + 8))
         if hat_used:
-            over = img.crop((x + 32, y, x + 40, y + 8))
-            base = Image.alpha_composite(base, over)
-        tex = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
-        tex.paste(base, SPOT[face])
-        out[face] = tex
-    return out
+            base = Image.alpha_composite(base, img.crop((x + 32, y, x + 40, y + 8)))
+        out[face] = base
+    return out, hat_used
 
 
 def main():
@@ -94,7 +90,7 @@ def main():
         if img is None or img.width != 64 or img.height not in (32, 64):
             continue
         idx = []
-        all_faces = faces(img)
+        all_faces, hat_used = faces(img)
         for face in FACE_ORDER:
             buf = io.BytesIO()
             faces_img = all_faces[face]
@@ -105,7 +101,7 @@ def main():
                 new_textures[count] = buf.getvalue()
                 count += 1
             idx.append(seen[key])
-        rows.append(f"{h}\t{' '.join(map(str, idx))}")
+        rows.append(f"{h}\t{' '.join(map(str, idx))}\t{1 if hat_used else 0}")
         if i % 200 == 0:
             print(f"{i}/{len(hashes)}")
 
@@ -118,10 +114,16 @@ def main():
 
     rc_name = "render_controllers/geyser_block.render_controllers.json"
     rc = json.loads(files[rc_name])
+    head = "(math.mod(math.floor(q.property('geyser:b_flags') / 16), 2) == 1)"
     for controller in rc["render_controllers"].values():
         array = controller["arrays"]["textures"]["Array.textures"]
         have = len(array)
         array.extend(f"Texture.t{i}" for i in range(have, count))
+        # A head face is its whole texture, whatever the box size (8 or 8.5 px)
+        uv = controller.get("uv_anim")
+        if uv and head not in uv["offset"][0]:
+            uv["offset"] = [f"{head} ? 0 : ({e})" for e in uv["offset"]]
+            uv["scale"] = [f"{head} ? 1 : ({e})" for e in uv["scale"]]
     files[rc_name] = json.dumps(rc, indent="\t").encode()
 
     manifest = json.loads(files["manifest.json"])
@@ -148,7 +150,7 @@ def main():
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, files[name])
     with open(TSV, "w", encoding="utf-8", newline="\n") as f:
-        f.write("# skin hash\tface textures n s e w u d (tools/heads_pack.py)\n")
+        f.write("# skin hash\tface textures n s e w u d	hat layer (tools/heads_pack.py)\n")
         f.write("\n".join(rows) + "\n")
     print(f"heads: {len(rows)} of {len(hashes)}, new face textures: {len(new_textures)}, textures now {count}, pack {version}")
 

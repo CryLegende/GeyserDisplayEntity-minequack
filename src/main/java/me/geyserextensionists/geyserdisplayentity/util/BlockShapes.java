@@ -25,9 +25,13 @@ public final class BlockShapes {
      * @param faces   texture index per face, in the order north, south, east, west, up, down; -1 draws no face
      * @param translucent whether any face needs blending (stained glass, ice, ...)
      */
-    public record Shape(float[] from, float[] to, int[] faces, boolean translucent, boolean flat, boolean handheld) {
+    public record Shape(float[] from, float[] to, int[] faces, boolean translucent, boolean flat, boolean handheld, boolean head) {
         public Shape(float[] from, float[] to, int[] faces, boolean translucent) {
-            this(from, to, faces, translucent, false, false);
+            this(from, to, faces, translucent, false, false, false);
+        }
+
+        public Shape(float[] from, float[] to, int[] faces, boolean translucent, boolean flat, boolean handheld) {
+            this(from, to, faces, translucent, flat, handheld, false);
         }
     }
 
@@ -97,6 +101,9 @@ public final class BlockShapes {
     // whose bottom is half a block below the origin (centred model: 8 is added back by the cube)
     private static final float[] HEAD_FROM = {4, 0, 4};
     private static final float[] HEAD_TO = {12, 8, 12};
+    // Java draws the hat layer 0.25 px bigger on every side: a head painted on its hat is an 8.5 px cube
+    private static final float[] HAT_FROM = {3.75f, -0.25f, 3.75f};
+    private static final float[] HAT_TO = {12.25f, 8.25f, 12.25f};
 
     public static int loadHeads(ClassLoader classLoader) throws IOException {
         heads.clear();
@@ -110,7 +117,8 @@ public final class BlockShapes {
                 String[] ids = cols[1].trim().split(" ");
                 int[] faces = new int[6];
                 for (int i = 0; i < 6; i++) faces[i] = Integer.parseInt(ids[i]);
-                heads.put(cols[0], new Shape(HEAD_FROM, HEAD_TO, faces, false));
+                boolean hat = cols.length > 2 && cols[2].trim().equals("1");
+                heads.put(cols[0], new Shape(hat ? HAT_FROM : HEAD_FROM, hat ? HAT_TO : HEAD_TO, faces, false, false, false, true));
             }
         }
         return heads.size();

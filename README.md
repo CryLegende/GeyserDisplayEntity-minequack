@@ -88,6 +88,10 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 - version du pack tirée de son contenu : un client Bedrock ne garde plus d'anciennes textures pour de nouveaux indices ;
 - construction pour Geyser Standalone (`tools/build-skyhand.sh`) et construction complète depuis le client Java (`tools/skyhand-build.sh`).
 
+**Modifié pour SkyHand le 23/11/2026 (skyhand.5) :**
+- tête avec calque « chapeau » : cube de 8,5 px comme Java (le chapeau déborde de 0,25 px), faces en textures entières de 8 × 8 (drapeau 16 de `geyser:b_flags`) ;
+- cadres invisibles (`HiddenFrameEntity`) : dessinés en cadre lumineux Bedrock, rendu transparent par le pack du serveur ; un cadre lumineux visible devient un cadre normal.
+
 ## Construire
 
 Il faut le JDK 21 ou plus, le jar de Geyser que l'on fait tourner (ici `Geyser-Velocity`) et `velocity.jar`, pour la bibliothèque adventure.

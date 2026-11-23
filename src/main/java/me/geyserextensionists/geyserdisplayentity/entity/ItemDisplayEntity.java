@@ -754,7 +754,8 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
             setFloat(BOX[i + 3], shape.to()[i] - offset);
         }
         for (int i = 0; i < 6; i++) setInt(FACES[i], shape.faces()[i]);
-        setInt(FLAGS, (shape.translucent() ? 1 : 0) | (centredModel() ? 2 : 0));
+        // SkyHand: 16 = a player head, whose faces are whole textures (whatever the box size)
+        setInt(FLAGS, (shape.translucent() ? 1 : 0) | (centredModel() ? 2 : 0) | (shape.head() ? 16 : 0));
     }
 
     // Bedrock bones rotate Z * Y * X in model space, with the X and Y angles negated
