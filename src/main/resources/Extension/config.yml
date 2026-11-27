@@ -25,8 +25,9 @@ block-displays:
   # Draw plain blocks with the block cube too, instead of falling blocks
   force-cube: false
 
-# Text displays: Geyser draws them as Bedrock name tags, always the same size, turned to the player and seen through
-# walls. Hide a text from a Bedrock player farther than this many blocks (0: never)
+# Text displays: Geyser (build 1311 and later) draws them as Bedrock primitive text, in the world at their Java size,
+# hidden behind walls. Don't show one to a Bedrock player farther than this many blocks, nor than its Java view range
+# (0: only the view range)
 text-displays:
   max-distance: 10
 
