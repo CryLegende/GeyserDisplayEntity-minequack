@@ -80,7 +80,7 @@ public final class Maintenance {
         }
         if (settings.restart()) timer.scheduleWithFixedDelay(this::checkRestart, 1, 1, TimeUnit.MINUTES);
         if (settings.updates()) timer.scheduleWithFixedDelay(this::checkUpdate, 5, Math.max(1, settings.checkHours()) * 60L, TimeUnit.MINUTES);
-        info.accept("Geyser " + (settings.updates() ? "updates checked every " + Math.max(1, settings.checkHours()) + " h" : "updates off")
+        info.accept("Geyser build " + runningBuild() + ": " + (settings.updates() ? "updates checked every " + Math.max(1, settings.checkHours()) + " h" : "updates off")
                 + ", " + (settings.restart() ? "restarts when nobody is connected from Bedrock and something waits (at least every "
                 + settings.maxDays() + " days)" : "restarts off"));
     }
@@ -132,7 +132,9 @@ public final class Maintenance {
         try {
             String running = runningBuild();
             if (running == null) return;
-            JsonObject latest = JsonParser.parseString(get(settings.api())).getAsJsonObject();
+            // the latest build's own address (the download server redirects there): its jar is the one the sha256 is for
+            HttpResponse<String> answer = get(settings.api());
+            JsonObject latest = JsonParser.parseString(answer.body()).getAsJsonObject();
             int build = latest.get("build").getAsInt();
             if (build <= Integer.parseInt(running) || String.valueOf(build).equals(downloadedBuild)) return;
             String sha256 = latest.getAsJsonObject("downloads").getAsJsonObject("standalone").get("sha256").getAsString();
@@ -140,7 +142,7 @@ public final class Maintenance {
             if (jar == null) return;
             Path temp = jar.resolveSibling(jar.getFileName() + ".download");
             try {
-                String got = download(settings.api() + "/downloads/standalone", temp);
+                String got = download(answer.uri() + "/downloads/standalone", temp);
                 if (!got.equalsIgnoreCase(sha256)) {
                     warn.accept("Geyser build " + build + " ignored: its sha256 doesn't match the download server's");
                     return;
@@ -178,11 +180,11 @@ public final class Maintenance {
         }
     }
 
-    private String get(String url) throws IOException, InterruptedException {
+    private HttpResponse<String> get(String url) throws IOException, InterruptedException {
         HttpResponse<String> response = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
                 .header("User-Agent", "GeyserDisplayEntity").GET().build(), HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode() + " for " + url);
-        return response.body();
+        return response;
     }
 
     /** Downloads into {@code target}; returns the sha256 of what was written. */
