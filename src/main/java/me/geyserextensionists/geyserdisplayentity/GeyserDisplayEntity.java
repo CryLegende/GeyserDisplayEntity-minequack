@@ -132,23 +132,27 @@ public class GeyserDisplayEntity implements Extension {
                     .addTranslator(null) // Glow color override
                     .build();
 
-            BLOCK_DISPLAY = VanillaEntityType.inherited(BlockDisplayEntity::new, slotDisplayBase)
-                    .type(EntityType.BLOCK_DISPLAY)
-                    .height(configManager.getConfig().getFloat("general.height")).width(0.001f)
-                    .bedrockDefinition(BLOCK_DISPLAY_BEDROCK)
-                    .addTranslator(MetadataTypes.BLOCK_STATE, BlockDisplayEntity::setDisplayedBlockState)
-                    .build(configManager.isDrawBlockDisplays());
+            // Geyser 2.12 b1316+: build() always registers the definition (BuiltInJavaRegistries.ENTITY_TYPE), so a display
+            // that isn't drawn is not built at all and keeps Geyser's own definition
+            if (configManager.isDrawBlockDisplays()) {
+                BLOCK_DISPLAY = VanillaEntityType.inherited(BlockDisplayEntity::new, slotDisplayBase)
+                        .type(EntityType.BLOCK_DISPLAY)
+                        .height(configManager.getConfig().getFloat("general.height")).width(0.001f)
+                        .bedrockDefinition(BLOCK_DISPLAY_BEDROCK)
+                        .addTranslator(MetadataTypes.BLOCK_STATE, BlockDisplayEntity::setDisplayedBlockState)
+                        .build();
+            }
 
-            ITEM_DISPLAY = VanillaEntityType.inherited(ItemDisplayEntity::new, slotDisplayBase)
-                    .type(EntityType.ITEM_DISPLAY)
-                    .height(configManager.getConfig().getFloat("general.height")).width(0.001f)
-                    .bedrockDefinition(ITEM_DISPLAY_BEDROCK)
-                    .addTranslator(MetadataTypes.ITEM_STACK, ItemDisplayEntity::setDisplayedItem)
-                    .addTranslator(MetadataTypes.BYTE, ItemDisplayEntity::setDisplayType)
-                    .build(configManager.isDrawItemDisplays());
+            if (configManager.isDrawItemDisplays()) {
+                ITEM_DISPLAY = VanillaEntityType.inherited(ItemDisplayEntity::new, slotDisplayBase)
+                        .type(EntityType.ITEM_DISPLAY)
+                        .height(configManager.getConfig().getFloat("general.height")).width(0.001f)
+                        .bedrockDefinition(ITEM_DISPLAY_BEDROCK)
+                        .addTranslator(MetadataTypes.ITEM_STACK, ItemDisplayEntity::setDisplayedItem)
+                        .addTranslator(MetadataTypes.BYTE, ItemDisplayEntity::setDisplayType)
+                        .build();
+            }
 
-            // Geyser 2.12 b1278+ has no JAVA_ENTITY_TYPES registry: build() registers the definition itself
-            // (BuiltInJavaRegistries.ENTITY_TYPE), so a display that isn't drawn is built with build(false)
             logger().info("Drawing item displays: " + configManager.isDrawItemDisplays() + ", block displays: " + configManager.isDrawBlockDisplays());
             if (configManager.isDrawItemFrames()) {
                 // MineQuack: the furniture frames replaced Geyser's item frame through the removed registry

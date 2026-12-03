@@ -83,7 +83,7 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 **Modifié par MineQuack le 09/11/2026, version minequack.8 :** distance d'affichage décidée par groupe, marge plus large pour ce qui bouge (`ItemDisplayEntity`).
 
 **Modifié pour SkyHand le 23/11/2026 (version skyhand.4) :**
-- têtes de joueur dessinées par le cube de bloc, avec leur vraie taille et leur rotation : chaque skin connu devient un cube de 8 × 8 × 8 pixels dont les six faces sont des textures du pack (`tools/heads_pack.py`, `BlockShapes.loadHeads`, `ItemDisplayEntity.showHead`). Un skin inconnu garde la tête droite et s'ajoute à `unknown-heads.txt` dans le dossier de l'extension, pour la construction suivante ;
+- têtes de joueur dessinées par le cube de bloc, avec leur vraie taille et leur rotation : chaque skin connu devient un cube de 8 × 8 × 8 pixels dont les six faces sont des textures du pack (`tools/heads_pack.py`, `BlockShapes.loadHeads`, `ItemDisplayEntity.showHead`). Les skins du pack viennent de `tools/heads/heads-skyhand.txt`, des listes passées à `tools/skyhand-build.sh` et de `tools/heads/collecte.py`, qui relève les têtes écrites dans les dossiers d'un serveur (modèles BlockDisplayCreator, configs de plugins) : un nouveau modèle entre dans le pack à la construction suivante, sans liste à tenir. Un skin inconnu garde la tête droite et s'ajoute à `unknown-heads.txt` dans le dossier de l'extension, pour la construction suivante ;
 - version du pack tirée de son contenu : un client Bedrock ne garde plus d'anciennes textures pour de nouveaux indices ;
 - construction pour Geyser Standalone (`tools/build-skyhand.sh`) et construction complète depuis le client Java (`tools/skyhand-build.sh`).
 
