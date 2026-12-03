@@ -52,6 +52,27 @@ hide-unmapped-vanilla-displays: true
 # hides unmapped vanilla items: they're drawn as the block itself. Custom furniture without a mapping is still hidden.
 show-plain-vanilla-blocks: true
 
+# Player heads: every skin Geyser draws for a Bedrock player is noted in heads.txt. A head in a display gets its faces in
+# this extension's pack, a head Geyser translates itself (in an inventory, placed in the world) becomes a Geyser custom
+# skull; both from the next start. A skin not seen for this many days is forgotten (0: never).
+heads:
+  forget-after-days: 120
+
+# Geyser Standalone only: restart Geyser when no Bedrock player is connected and something waits for a start (new heads,
+# a downloaded Geyser build), and at least every max-days (a renewed certificate, anything read at start). Geyser's start
+# script must launch it again when it stops (it loops). Never before min-uptime-minutes.
+restart:
+  enabled: true
+  min-uptime-minutes: 20
+  max-days: 7
+
+# Geyser Standalone only: download each new Geyser build over the running jar (checked against the download server's
+# sha256); the next restart uses it.
+updates:
+  enabled: true
+  check-hours: 6
+  api: "https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest"
+
 settings:
   debug:
     per-player-load-mappings: false

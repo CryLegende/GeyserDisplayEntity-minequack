@@ -7,6 +7,11 @@ import me.geyserextensionists.geyserdisplayentity.entity.ItemDisplayEntity;
 import me.geyserextensionists.geyserdisplayentity.entity.SlotDisplayEntity;
 import me.geyserextensionists.geyserdisplayentity.entity.TurnedTextDisplayEntity;
 import me.geyserextensionists.geyserdisplayentity.managers.ConfigManager;
+import me.geyserextensionists.geyserdisplayentity.skyhand.HeadLibrary;
+import me.geyserextensionists.geyserdisplayentity.skyhand.HeadPack;
+import me.geyserextensionists.geyserdisplayentity.skyhand.Maintenance;
+import me.geyserextensionists.geyserdisplayentity.skyhand.SkinStore;
+import me.geyserextensionists.geyserdisplayentity.skyhand.SkullWatch;
 import me.geyserextensionists.geyserdisplayentity.util.BlockShapes;
 import me.geyserextensionists.geyserdisplayentity.util.DisplayTransforms;
 import me.geyserextensionists.geyserdisplayentity.util.EntityUtils;
@@ -16,10 +21,13 @@ import org.geysermc.geyser.api.command.Command;
 import org.geysermc.geyser.api.command.CommandSource;
 import org.geysermc.geyser.api.entity.property.GeyserEntityProperty;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCommandsEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomSkullsEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineResourcePacksEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserPostInitializeEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserPreInitializeEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserShutdownEvent;
 import org.geysermc.geyser.api.extension.Extension;
 import org.geysermc.geyser.api.pack.PackCodec;
 import org.geysermc.geyser.api.pack.ResourcePack;
@@ -38,6 +46,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public class GeyserDisplayEntity implements Extension {
 
@@ -56,6 +69,18 @@ public class GeyserDisplayEntity implements Extension {
 
     private static final String PACK_FILE = "GeyserDisplayEntityPack.mcpack";
 
+    // SkyHand: the player heads Geyser drew (heads.txt), their skins (skins/), and what this start registered of them
+    private HeadLibrary heads;
+    private SkinStore skins;
+    private Maintenance maintenance;
+    private volatile Set<String> displayHeadsAtStart = Set.of();
+    private volatile Set<String> skullsAtStart = Set.of();
+    private final ScheduledExecutorService saver = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "GeyserDisplayEntity heads");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     @Subscribe
     public void onLoad(GeyserPreInitializeEvent event) {
         extension = this;
@@ -66,12 +91,91 @@ public class GeyserDisplayEntity implements Extension {
         } catch (IOException err) {
             logger().error("Couldn't load the block renderer's shapes; block displays fall back to falling blocks", err);
         }
-        try {
-            logger().info("Player heads drawn with their real size and rotation: " + BlockShapes.loadHeads(getClass().getClassLoader()));
-        } catch (IOException | RuntimeException err) {
-            logger().error("Couldn't load heads.tsv; player heads stay upright skulls", err);
-        }
         if (configManager.isDrawItemFrames()) loadDisplayTransforms();
+
+        FileConfiguration config = configManager.getConfig();
+        heads = new HeadLibrary(dataFolder().resolve("heads.txt"),
+                config.contains("heads.forget-after-days") ? config.getInt("heads.forget-after-days") : 120);
+        skins = new SkinStore(dataFolder().resolve("skins"), logger()::warning);
+        try {
+            logger().info("Player heads remembered: " + heads.load());
+        } catch (IOException err) {
+            logger().error("Couldn't read heads.txt; heads are noted again as Bedrock players meet them", err);
+        }
+        heads.hashes(HeadLibrary.Kind.DISPLAY).forEach(skins::fetch);
+        saver.scheduleWithFixedDelay(this::saveHeads, 10, 10, TimeUnit.MINUTES);
+    }
+
+    private void saveHeads() {
+        try {
+            if (heads != null) heads.save();
+        } catch (IOException | RuntimeException err) {
+            logger().warning("Couldn't write heads.txt: " + err);
+        }
+    }
+
+    /** SkyHand: a head drawn in a display; a new skin is downloaded and its faces go in the pack at the next start. */
+    public void noteDisplayHead(String url) {
+        String hash = HeadLibrary.hashOf(url);
+        if (hash != null && heads != null && heads.note(hash, HeadLibrary.Kind.DISPLAY)) skins.fetch(hash);
+    }
+
+    /** SkyHand: heads noted since the start that the next start would register. */
+    private boolean headsWaiting() {
+        for (String hash : heads.hashes(HeadLibrary.Kind.SKULL)) {
+            if (!skullsAtStart.contains(hash)) return true;
+        }
+        for (String hash : heads.hashes(HeadLibrary.Kind.DISPLAY)) {
+            if (!displayHeadsAtStart.contains(hash) && skins.has(hash)) return true;
+        }
+        return false;
+    }
+
+    // SkyHand: every remembered head Geyser translates itself (inventories, menus, placed heads) becomes a custom skull
+    @Subscribe
+    public void onDefineCustomSkulls(GeyserDefineCustomSkullsEvent event) {
+        List<String> skulls = heads.hashes(HeadLibrary.Kind.SKULL);
+        int registered = 0;
+        for (String hash : skulls) {
+            try {
+                event.register(hash, GeyserDefineCustomSkullsEvent.SkullTextureType.SKIN_HASH);
+                registered++;
+            } catch (RuntimeException err) {
+                logger().warning("Couldn't register the skull " + hash + ": " + err.getMessage());
+            }
+        }
+        skullsAtStart = Set.copyOf(skulls);
+        logger().info("Custom skulls registered from the heads Bedrock players saw: " + registered);
+    }
+
+    @Subscribe
+    public void onPostInitialize(GeyserPostInitializeEvent event) {
+        String watch = SkullWatch.install(key -> {
+            String hash = HeadLibrary.hashOf(key);
+            if (hash != null) heads.note(hash, HeadLibrary.Kind.SKULL);
+        });
+        if (watch == null) logger().info("Watching the heads Geyser translates (new ones become custom skulls at the next start)");
+        else logger().warning("Heads in inventories aren't noted on this Geyser build: " + watch);
+
+        FileConfiguration config = configManager.getConfig();
+        maintenance = new Maintenance(new Maintenance.Settings(
+                !config.contains("restart.enabled") || config.getBoolean("restart.enabled"),
+                config.contains("restart.min-uptime-minutes") ? config.getInt("restart.min-uptime-minutes") : 20,
+                config.contains("restart.max-days") ? config.getInt("restart.max-days") : 7,
+                !config.contains("updates.enabled") || config.getBoolean("updates.enabled"),
+                config.contains("updates.check-hours") ? config.getInt("updates.check-hours") : 6,
+                config.contains("updates.api") ? config.getString("updates.api")
+                        : "https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest"),
+                this::headsWaiting, this::saveHeads, logger()::info, logger()::warning);
+        maintenance.start();
+    }
+
+    @Subscribe
+    public void onShutdown(GeyserShutdownEvent event) {
+        if (maintenance != null) maintenance.stop();
+        saver.shutdownNow();
+        if (skins != null) skins.stop();
+        saveHeads();
     }
 
     // Written by the Bedrock converter next to the item mappings; copy it into the extension's folder
@@ -132,25 +236,23 @@ public class GeyserDisplayEntity implements Extension {
                     .addTranslator(null) // Glow color override
                     .build();
 
-            // Geyser 2.12 b1316+: build() always registers the definition (BuiltInJavaRegistries.ENTITY_TYPE), so a display
-            // that isn't drawn is not built at all and keeps Geyser's own definition
+            // Building a definition registers it (BuiltInJavaRegistries.ENTITY_TYPE): a display that isn't drawn is not built
+            // at all and keeps Geyser's own definition
             if (configManager.isDrawBlockDisplays()) {
-                BLOCK_DISPLAY = VanillaEntityType.inherited(BlockDisplayEntity::new, slotDisplayBase)
+                BLOCK_DISPLAY = define(VanillaEntityType.inherited(BlockDisplayEntity::new, slotDisplayBase)
                         .type(EntityType.BLOCK_DISPLAY)
                         .height(configManager.getConfig().getFloat("general.height")).width(0.001f)
                         .bedrockDefinition(BLOCK_DISPLAY_BEDROCK)
-                        .addTranslator(MetadataTypes.BLOCK_STATE, BlockDisplayEntity::setDisplayedBlockState)
-                        .build();
+                        .addTranslator(MetadataTypes.BLOCK_STATE, BlockDisplayEntity::setDisplayedBlockState));
             }
 
             if (configManager.isDrawItemDisplays()) {
-                ITEM_DISPLAY = VanillaEntityType.inherited(ItemDisplayEntity::new, slotDisplayBase)
+                ITEM_DISPLAY = define(VanillaEntityType.inherited(ItemDisplayEntity::new, slotDisplayBase)
                         .type(EntityType.ITEM_DISPLAY)
                         .height(configManager.getConfig().getFloat("general.height")).width(0.001f)
                         .bedrockDefinition(ITEM_DISPLAY_BEDROCK)
                         .addTranslator(MetadataTypes.ITEM_STACK, ItemDisplayEntity::setDisplayedItem)
-                        .addTranslator(MetadataTypes.BYTE, ItemDisplayEntity::setDisplayType)
-                        .build();
+                        .addTranslator(MetadataTypes.BYTE, ItemDisplayEntity::setDisplayType));
             }
 
             logger().info("Drawing item displays: " + configManager.isDrawItemDisplays() + ", block displays: " + configManager.isDrawBlockDisplays());
@@ -159,7 +261,8 @@ public class GeyserDisplayEntity implements Extension {
                 logger().warning("draw.item-frames is not supported on this Geyser build; item frames keep Geyser's behaviour");
             }
         } catch (Throwable err) {
-            logger().error("Error in load", err);
+            logger().error("Block and item displays can't be set up on this Geyser build: Bedrock players don't see them until "
+                    + "the extension is updated for it", err);
         }
 
         // MineQuack: Geyser's own text displays, with their translation turned by the yaw (see TurnedTextDisplayEntity).
@@ -188,34 +291,57 @@ public class GeyserDisplayEntity implements Extension {
         logger().info("Done");
     }
 
-    // SkyHand: skins of player heads the pack doesn't have yet, one per line, for the next tools/heads_pack.py run
-    private final java.util.Set<String> unknownHeads = java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    public void noteUnknownHead(String hash) {
-        if (hash == null || hash.isEmpty() || !unknownHeads.add(hash)) return;
-        try {
-            Files.createDirectories(dataFolder());
-            Files.writeString(dataFolder().resolve("unknown-heads.txt"), hash + System.lineSeparator(), java.nio.charset.StandardCharsets.UTF_8,
-                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-        } catch (IOException err) {
-            logger().warning("Couldn't write unknown-heads.txt: " + err);
+    /**
+     * The builder's own build, in the form this Geyser has: build() (b1316 and later) or build(boolean) (before, true
+     * registers the definition). A Geyser build that changes it doesn't need a new build of the extension.
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> T define(Object builder) throws ReflectiveOperationException {
+        java.lang.reflect.Method build = null;
+        for (java.lang.reflect.Method method : builder.getClass().getMethods()) {
+            if (method.getName().equals("build") && method.getParameterCount() == 0
+                    && (build == null || EntityTypeDefinition.class.isAssignableFrom(method.getReturnType()))) {
+                build = method;
+            }
         }
+        if (build != null) return (T) build.invoke(builder);
+        return (T) builder.getClass().getMethod("build", boolean.class).invoke(builder, true);
     }
 
+    // SkyHand: the pack of the jar with the faces of every remembered head in a display whose skin is here
     @Subscribe
     public void onDefineResourcePacks(GeyserDefineResourcePacksEvent event) {
         Path pack = dataFolder().resolve(PACK_FILE);
-        try (InputStream bundled = getClass().getClassLoader().getResourceAsStream(PACK_FILE)) {
-            if (bundled == null) {
-                logger().error(PACK_FILE + " is missing from the jar; displays won't render on Bedrock");
+        try {
+            Files.createDirectories(dataFolder());
+            List<String> wanted = heads.hashes(HeadLibrary.Kind.DISPLAY);
+            // what this start had: a skin here but unusable doesn't make Geyser restart again and again
+            displayHeadsAtStart = Set.copyOf(wanted.stream().filter(skins::has).toList());
+            HeadPack.Result built;
+            try (InputStream bundled = getClass().getClassLoader().getResourceAsStream(PACK_FILE)) {
+                if (bundled == null) {
+                    logger().error(PACK_FILE + " is missing from the jar; displays won't render on Bedrock");
+                    return;
+                }
+                built = HeadPack.build(bundled, wanted, skins::read);
+            }
+            Path temp = pack.resolveSibling(PACK_FILE + ".tmp");
+            Files.write(temp, built.pack());
+            Files.move(temp, pack, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            BlockShapes.setHeads(built.heads());
+            logger().info("Player heads drawn with their real size and rotation: " + built.heads().size()
+                    + (built.skipped() > 0 ? " (" + built.skipped() + " waiting for their skin)" : ""));
+        } catch (IOException | RuntimeException err) {
+            logger().error("Couldn't add the heads to " + PACK_FILE + "; heads stay upright skulls", err);
+            try (InputStream bundled = getClass().getClassLoader().getResourceAsStream(PACK_FILE)) {
+                if (bundled == null) return;
+                Files.copy(bundled, pack, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException copy) {
+                logger().error("Couldn't write " + PACK_FILE, copy);
                 return;
             }
-            Files.createDirectories(dataFolder());
-            Files.copy(bundled, pack, StandardCopyOption.REPLACE_EXISTING);
-            event.register(ResourcePack.create(PackCodec.path(pack)), new ResourcePackOption<?>[0]);
-        } catch (IOException err) {
-            logger().error("Couldn't register " + PACK_FILE, err);
         }
+        event.register(ResourcePack.create(PackCodec.path(pack)), new ResourcePackOption<?>[0]);
     }
 
     @Subscribe

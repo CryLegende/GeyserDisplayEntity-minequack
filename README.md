@@ -83,7 +83,7 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 **Modifié par MineQuack le 09/11/2026, version minequack.8 :** distance d'affichage décidée par groupe, marge plus large pour ce qui bouge (`ItemDisplayEntity`).
 
 **Modifié pour SkyHand le 23/11/2026 (version skyhand.4) :**
-- têtes de joueur dessinées par le cube de bloc, avec leur vraie taille et leur rotation : chaque skin connu devient un cube de 8 × 8 × 8 pixels dont les six faces sont des textures du pack (`tools/heads_pack.py`, `BlockShapes.loadHeads`, `ItemDisplayEntity.showHead`). Les skins du pack viennent de `tools/heads/heads-skyhand.txt`, des listes passées à `tools/skyhand-build.sh` et de `tools/heads/collecte.py`, qui relève les têtes écrites dans les dossiers d'un serveur (modèles BlockDisplayCreator, configs de plugins) : un nouveau modèle entre dans le pack à la construction suivante, sans liste à tenir. Un skin inconnu garde la tête droite et s'ajoute à `unknown-heads.txt` dans le dossier de l'extension, pour la construction suivante ;
+- têtes de joueur dessinées par le cube de bloc, avec leur vraie taille et leur rotation : chaque skin connu devient un cube de 8 × 8 × 8 pixels dont les six faces sont des textures du pack (`tools/heads_pack.py`, `BlockShapes.loadHeads`, `ItemDisplayEntity.showHead`). Un skin inconnu garde la tête droite et s'ajoute à `unknown-heads.txt` dans le dossier de l'extension, pour la construction suivante ;
 - version du pack tirée de son contenu : un client Bedrock ne garde plus d'anciennes textures pour de nouveaux indices ;
 - construction pour Geyser Standalone (`tools/build-skyhand.sh`) et construction complète depuis le client Java (`tools/skyhand-build.sh`).
 
@@ -92,6 +92,12 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 - cadres invisibles (`HiddenFrameEntity`) : dessinés en cadre lumineux Bedrock, rendu transparent par le pack du serveur ; un cadre lumineux visible devient un cadre normal.
 
 **Modifié pour SkyHand le 27/11/2026 (skyhand.6) :** Geyser 1311 dessine les `text_display` en texte primitif (plus de nametag). `TurnedTextDisplayEntity` suit : décalage tourné par `getBaseTranslation` (Geyser le lit pour placer le texte), distance maximale passée à la distance de rendu Bedrock du texte (`getViewDistance`), noms `bedrock:hide` / `bedrock:<texte>` retirés (un texte posé sur une table se lit maintenant sur Bedrock comme sur Java, et rien ne s'en servait).
+
+**Modifié pour SkyHand le 03/12/2026 (skyhand.7) :** plus rien hors de Geyser, ni liste de têtes à tenir.
+- Têtes : l'extension note chaque skin que Geyser dessine pour un joueur Bedrock (`heads.txt` dans son dossier, `skyhand/HeadLibrary`) : une tête dans un affichage (`ItemDisplayEntity.showHead`), une tête que Geyser traduit lui-même dans un inventaire ou posée (`skyhand/SkullWatch`, qui regarde les recherches dans le registre des crânes de Geyser). Au démarrage, les premières ont leurs faces ajoutées au pack de l'extension (`skyhand/HeadPack`, skins gardés dans `skins/`), les secondes deviennent des crânes personnalisés de Geyser (`GeyserDefineCustomSkullsEvent`). Un skin pas revu depuis `heads.forget-after-days` jours est oublié.
+- Geyser Standalone : chaque nouveau build de Geyser est téléchargé (sha256 vérifié) sur le jar en marche, et Geyser redémarre quand aucun joueur Bedrock n'est connecté et que quelque chose attend un démarrage (nouveau build, nouvelles têtes), au moins tous les `restart.max-days` jours (`skyhand/Maintenance`) ; le script de lancement de Geyser le relance.
+- Définitions des affichages construites par réflexion (`build()` depuis Geyser 1316, `build(boolean)` avant) : un tel changement de Geyser ne demande plus de nouvelle construction de l'extension. Ce qui touche à l'intérieur de Geyser s'éteint seul s'il change, avec une ligne dans le journal.
+- `tools/heads_pack.py`, `heads.tsv` et la liste du dépôt sont retirés : `tools/skyhand-build.sh` ne construit plus que les blocs et les objets.
 
 ## Construire
 

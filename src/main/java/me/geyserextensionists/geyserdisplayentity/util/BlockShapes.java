@@ -95,8 +95,8 @@ public final class BlockShapes {
         }
     }
 
-    // SkyHand: player heads drawn by the block cube, keyed by skin hash (heads.tsv, written by tools/heads_pack.py)
-    private static final Map<String, Shape> heads = new HashMap<>();
+    // SkyHand: player heads drawn by the block cube, keyed by skin hash (the pack built at start, skyhand.HeadPack)
+    private static volatile Map<String, Shape> heads = Map.of();
     // Java's player_head in an item display, in the item model's space before the display's half turn: an 8 px cube
     // whose bottom is half a block below the origin (centred model: 8 is added back by the cube)
     private static final float[] HEAD_FROM = {4, 0, 4};
@@ -105,23 +105,12 @@ public final class BlockShapes {
     private static final float[] HAT_FROM = {3.75f, -0.25f, 3.75f};
     private static final float[] HAT_TO = {12.25f, 8.25f, 12.25f};
 
-    public static int loadHeads(ClassLoader classLoader) throws IOException {
-        heads.clear();
-        try (InputStream stream = classLoader.getResourceAsStream("heads.tsv")) {
-            if (stream == null) return 0;
-            BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.isEmpty() || line.startsWith("#")) continue;
-                String[] cols = line.split("\t", -1);
-                String[] ids = cols[1].trim().split(" ");
-                int[] faces = new int[6];
-                for (int i = 0; i < 6; i++) faces[i] = Integer.parseInt(ids[i]);
-                boolean hat = cols.length > 2 && cols[2].trim().equals("1");
-                heads.put(cols[0], new Shape(hat ? HAT_FROM : HEAD_FROM, hat ? HAT_TO : HEAD_TO, faces, false, false, false, true));
-            }
-        }
-        return heads.size();
+    /** SkyHand: the heads of the pack registered at this start, with the texture numbers of their faces. */
+    public static void setHeads(Map<String, me.geyserextensionists.geyserdisplayentity.skyhand.HeadPack.Faces> faces) {
+        Map<String, Shape> shapes = new HashMap<>();
+        faces.forEach((hash, head) -> shapes.put(hash, new Shape(head.hat() ? HAT_FROM : HEAD_FROM, head.hat() ? HAT_TO : HEAD_TO,
+                head.textures(), false, false, false, true)));
+        heads = Map.copyOf(shapes);
     }
 
     /**

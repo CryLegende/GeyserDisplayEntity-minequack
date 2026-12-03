@@ -965,8 +965,10 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
             if (headProfile != profile) return;
             Texture texture = resolved == null ? null : SkinManager.getTextureDataFromProfile(resolved, TextureType.SKIN);
             headSkin = texture == null ? DEFAULT_SKIN : texture.getURL();
-            // SkyHand: a skin the pack knows is drawn by the block cube, any other one by the upright skull entity
+            // SkyHand: a skin the pack knows is drawn by the block cube, any other one by the upright skull entity until
+            // the next start (every skin seen is noted, so the pack has it then)
             String hash = headSkin.substring(headSkin.lastIndexOf('/') + 1);
+            if (texture != null) GeyserDisplayEntity.getExtension().noteDisplayHead(hash);
             BlockShapes.Shape cube = texture == null ? null : BlockShapes.forHead(hash);
             if (cube != null) {
                 if (head != null) {
@@ -982,7 +984,6 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
                 }
                 return;
             }
-            if (texture != null) GeyserDisplayEntity.getExtension().noteUnknownHead(hash);
             headAsCube = false;
             spawnHead();
         }));
