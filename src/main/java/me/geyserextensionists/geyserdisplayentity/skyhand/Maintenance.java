@@ -34,7 +34,8 @@ import java.util.function.Consumer;
  *   running Geyser keeps the old file open, the next start uses the new one.</li>
  *   <li>Restarts Geyser when no Bedrock player is connected and something waits for a start (a downloaded build, new
  *   heads), or when Geyser has run for max-days (a renewed certificate, anything read at start). The start script loops
- *   and launches Geyser again.</li>
+ *   and launches Geyser again. Such a restart waits while Microsoft doesn't answer: Geyser can't start without it.</li>
+ *   <li>Keeps the keys that check Bedrock logins when Microsoft doesn't answer ({@link MicrosoftKeys}).</li>
  * </ul>
  * Everything Geyser-internal is reached by reflection: a Geyser build that changes it only turns the part off, with one
  * line in the log.
@@ -59,6 +60,7 @@ public final class Maintenance {
     });
     private volatile String downloadedBuild;
     private volatile boolean stopping;
+    private boolean postponed;
 
     /**
      * @param headsWaiting true when heads noted since the start are waiting for one
@@ -78,6 +80,11 @@ public final class Maintenance {
             info.accept("Geyser isn't standalone: no automatic updates nor restarts");
             return;
         }
+        timer.execute(() -> {
+            String missing = MicrosoftKeys.keep();
+            if (missing == null) info.accept("Bedrock logins are still checked with the last keys when Microsoft doesn't answer");
+            else warn.accept("Bedrock players can't join while Microsoft doesn't answer, on this Geyser build: " + missing);
+        });
         if (settings.restart()) timer.scheduleWithFixedDelay(this::checkRestart, 1, 1, TimeUnit.MINUTES);
         if (settings.updates()) timer.scheduleWithFixedDelay(this::checkUpdate, 5, Math.max(1, settings.checkHours()) * 60L, TimeUnit.MINUTES);
         info.accept("Geyser build " + runningBuild() + ": " + (settings.updates() ? "updates checked every " + Math.max(1, settings.checkHours()) + " h" : "updates off")
@@ -99,6 +106,11 @@ public final class Maintenance {
             if (headsWaiting.getAsBoolean()) reasons.add("new player heads");
             if (settings.maxDays() > 0 && uptime >= TimeUnit.DAYS.toMillis(settings.maxDays())) reasons.add(settings.maxDays() + " days without a restart");
             if (reasons.isEmpty() || !GeyserApi.api().onlineConnections().isEmpty()) return;
+            if (!MicrosoftKeys.reachable(http)) {
+                if (!postponed) warn.accept("Restart postponed (" + String.join(", ", reasons) + "): Microsoft doesn't answer, Geyser couldn't start again");
+                postponed = true;
+                return;
+            }
             stopping = true;
             info.accept("Restarting Geyser, nobody is connected from Bedrock: " + String.join(", ", reasons));
             try {
