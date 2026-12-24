@@ -99,6 +99,8 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 - Définitions des affichages construites par réflexion (`build()` depuis Geyser 1316, `build(boolean)` avant) : un tel changement de Geyser ne demande plus de nouvelle construction de l'extension. Ce qui touche à l'intérieur de Geyser s'éteint seul s'il change, avec une ligne dans le journal.
 - `tools/heads_pack.py`, `heads.tsv` et la liste du dépôt sont retirés : `tools/skyhand-build.sh` ne construit plus que les blocs et les objets.
 
+**Modifié pour SkyHand le 24/12/2026 (1.0.16-skyhand.5) :** les joueurs Bedrock entrent encore quand Microsoft ne répond pas (`skyhand/MicrosoftKeys`). Geyser vérifie chaque connexion avec des clés lues chez Microsoft et les relit toutes les heures : les dernières lues servent maintenant jusqu'aux suivantes. Un redémarrage qui peut attendre attend que Microsoft réponde, car Geyser refuse de démarrer sans lui.
+
 ## Construire
 
 Il faut le JDK 21 ou plus, le jar de Geyser que l'on fait tourner (ici `Geyser-Velocity`) et `velocity.jar`, pour la bibliothèque adventure.
