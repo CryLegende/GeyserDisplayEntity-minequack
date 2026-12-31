@@ -10,6 +10,7 @@ import me.geyserextensionists.geyserdisplayentity.managers.ConfigManager;
 import me.geyserextensionists.geyserdisplayentity.skyhand.HeadLibrary;
 import me.geyserextensionists.geyserdisplayentity.skyhand.HeadPack;
 import me.geyserextensionists.geyserdisplayentity.skyhand.Maintenance;
+import me.geyserextensionists.geyserdisplayentity.skyhand.PackHeads;
 import me.geyserextensionists.geyserdisplayentity.skyhand.PatientForms;
 import me.geyserextensionists.geyserdisplayentity.skyhand.SkinStore;
 import me.geyserextensionists.geyserdisplayentity.skyhand.SkullWatch;
@@ -47,6 +48,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -73,6 +75,7 @@ public class GeyserDisplayEntity implements Extension {
 
     // SkyHand: the player heads Geyser drew (heads.txt), their skins (skins/), and what this start registered of them
     private HeadLibrary heads;
+    private PackHeads packHeads;
     private SkinStore skins;
     private Maintenance maintenance;
     private volatile Set<String> displayHeadsAtStart = Set.of();
@@ -104,6 +107,14 @@ public class GeyserDisplayEntity implements Extension {
             logger().info("Player heads remembered: " + heads.load());
         } catch (IOException err) {
             logger().error("Couldn't read heads.txt; heads are noted again as Bedrock players meet them", err);
+        }
+        Path packHeadsFile = dataFolder().resolve("pack-heads.txt");
+        try {
+            packHeads = new PackHeads(packHeadsFile, config.contains("restart.heads-between") ? config.getString("restart.heads-between") : null);
+            packHeads.load();
+        } catch (IOException | RuntimeException err) {
+            logger().error("Every start takes the new heads: " + err.getMessage());
+            packHeads = new PackHeads(packHeadsFile, null);
         }
         heads.hashes(HeadLibrary.Kind.DISPLAY).forEach(skins::fetch);
         // before the pack is built: a head already downloaded is in it from this start
@@ -147,8 +158,9 @@ public class GeyserDisplayEntity implements Extension {
         if (hash != null && heads != null && heads.note(hash, HeadLibrary.Kind.DISPLAY)) skins.fetch(hash);
     }
 
-    /** SkyHand: heads noted since the start that the next start would register. */
+    /** SkyHand: heads noted since the start that the next start would register, when it is time for them. */
     private boolean headsWaiting() {
+        if (!packHeads.mayTakeNew(LocalDateTime.now())) return false;
         for (String hash : heads.hashes(HeadLibrary.Kind.SKULL)) {
             if (!skullsAtStart.contains(hash)) return true;
         }
@@ -158,10 +170,21 @@ public class GeyserDisplayEntity implements Extension {
         return false;
     }
 
+    // SkyHand: only the restart made for the new heads takes them; any other start gives players the pack they have
+    private void beforeRestart() {
+        try {
+            if (headsWaiting()) packHeads.takeNew();
+        } catch (IOException err) {
+            logger().warning("Couldn't delete pack-heads.txt, the new heads wait for another day: " + err);
+        }
+        saveHeads();
+    }
+
     // SkyHand: every remembered head Geyser translates itself (inventories, menus, placed heads) becomes a custom skull
     @Subscribe
     public void onDefineCustomSkulls(GeyserDefineCustomSkullsEvent event) {
-        List<String> skulls = heads.hashes(HeadLibrary.Kind.SKULL);
+        List<String> last = packHeads.of(HeadLibrary.Kind.SKULL);
+        List<String> skulls = last != null ? last : heads.hashes(HeadLibrary.Kind.SKULL);
         int registered = 0;
         for (String hash : skulls) {
             try {
@@ -193,7 +216,7 @@ public class GeyserDisplayEntity implements Extension {
                 config.contains("updates.check-hours") ? config.getInt("updates.check-hours") : 6,
                 config.contains("updates.api") ? config.getString("updates.api")
                         : "https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest"),
-                this::headsWaiting, this::saveHeads, logger()::info, logger()::warning);
+                this::headsWaiting, this::beforeRestart, logger()::info, logger()::warning);
         maintenance.start();
     }
 
@@ -348,7 +371,9 @@ public class GeyserDisplayEntity implements Extension {
         Path pack = dataFolder().resolve(PACK_FILE);
         try {
             Files.createDirectories(dataFolder());
-            List<String> wanted = heads.hashes(HeadLibrary.Kind.DISPLAY);
+            List<String> last = packHeads.of(HeadLibrary.Kind.DISPLAY);
+            // only the heads whose skin is here: one that comes later doesn't change this list, so the pack stays the same
+            List<String> wanted = last != null ? last : heads.hashes(HeadLibrary.Kind.DISPLAY).stream().filter(skins::has).toList();
             // what this start had: a skin here but unusable doesn't make Geyser restart again and again
             displayHeadsAtStart = Set.copyOf(wanted.stream().filter(skins::has).toList());
             HeadPack.Result built;
@@ -364,7 +389,8 @@ public class GeyserDisplayEntity implements Extension {
             Files.move(temp, pack, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             BlockShapes.setHeads(built.heads());
             logger().info("Player heads drawn with their real size and rotation: " + built.heads().size()
-                    + (built.skipped() > 0 ? " (" + built.skipped() + " waiting for their skin)" : ""));
+                    + (last != null ? ", the same as in the last pack" : ""));
+            packHeads.keep(wanted, skullsAtStart.stream().sorted().toList());
         } catch (IOException | RuntimeException err) {
             logger().error("Couldn't add the heads to " + PACK_FILE + "; heads stay upright skulls", err);
             try (InputStream bundled = getClass().getClassLoader().getResourceAsStream(PACK_FILE)) {

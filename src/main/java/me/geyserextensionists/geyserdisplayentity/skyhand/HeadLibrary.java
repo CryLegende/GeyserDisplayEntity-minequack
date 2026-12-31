@@ -40,6 +40,10 @@ public final class HeadLibrary {
         Kind(char code) {
             this.code = code;
         }
+
+        char code() {
+            return code;
+        }
     }
 
     private static final Pattern HASH = Pattern.compile("[0-9a-f]{32,128}");

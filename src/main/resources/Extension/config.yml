@@ -69,6 +69,10 @@ restart:
   enabled: true
   min-uptime-minutes: 20
   max-days: 7
+  # New heads change the resource pack, and every Bedrock player downloads it again: they wait for one restart a day, between
+  # these two hours (the machine's time), when no Bedrock player is connected. Any other start gives the same heads as the
+  # last pack (pack-heads.txt). Empty: new heads restart Geyser at any time.
+  heads-between: "06:15-09:00"
 
 # Geyser Standalone only: download each new Geyser build over the running jar (checked against the download server's
 # sha256); the next restart uses it.

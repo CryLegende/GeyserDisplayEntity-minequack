@@ -123,6 +123,10 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 - Têtes connues d'avance (`heads.scan` de `config.yml`, `HeadLibrary.scan`) : une tête qu'aucun joueur Bedrock n'avait encore vue s'affichait droite et sans sa taille, et le modèle restait déformé jusqu'au démarrage suivant de Geyser. L'extension lit maintenant les fichiers des modèles, au démarrage puis toutes les 10 minutes, dans des dossiers et dans les jars d'un dossier (`…/plugins/*.jar`) : une scène rangée dans le jar de son plugin compte aussi, et un plugin ajouté ou retiré n'a rien à y changer. Une empreinte que Mojang ne connaît pas est oubliée sans bruit.
 - Fenêtre qui arrive pendant que le chat, un inventaire ou le menu pause est ouvert (`skyhand/PatientForms`) : Bedrock la refuse (`USER_BUSY`) et Geyser la croyait fermée par le joueur. Elle est renvoyée chaque seconde jusqu'à ce qu'elle s'affiche, deux minutes au plus.
 
+**Modifié pour SkyHand le 31/12/2026 (1.0.17-skyhand.9) :** les têtes nouvelles attendent une seule relance par jour.
+- Une tête de plus change la version du pack, et chaque joueur Bedrock retélécharge tout. Geyser se relançait à chaque tête nouvelle dès que personne n'était connecté : 7 fois en une semaine. Elles attendent maintenant une seule relance par jour, entre les deux heures de `restart.heads-between` (`06:15-09:00`), quand aucun joueur Bedrock n'est connecté.
+- Toute autre relance (nouveau build de Geyser, `restart.max-days`, à la main) redonne exactement les têtes du dernier pack, notées dans `pack-heads.txt` (`skyhand/PackHeads`) : même version, rien à retélécharger. Pour prendre les têtes nouvelles tout de suite, supprimer ce fichier et relancer Geyser. Une valeur vide rend l'ancien comportement.
+
 ## Construire
 
 Il faut le JDK 21 ou plus, le jar de Geyser que l'on fait tourner (ici `Geyser-Velocity`) et `velocity.jar`, pour la bibliothèque adventure.
