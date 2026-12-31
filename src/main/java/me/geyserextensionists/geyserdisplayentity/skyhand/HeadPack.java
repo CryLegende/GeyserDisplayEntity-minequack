@@ -56,13 +56,14 @@ public final class HeadPack {
     private HeadPack() {
     }
 
-    public static Result build(InputStream basePack, List<String> hashes, Function<String, BufferedImage> skins) throws IOException {
+    public static Result build(InputStream basePack, Map<String, byte[]> added, List<String> hashes, Function<String, BufferedImage> skins) throws IOException {
         Map<String, byte[]> files = new TreeMap<>();
         try (ZipInputStream zip = new ZipInputStream(basePack)) {
             for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
                 if (!entry.isDirectory()) files.put(entry.getName(), zip.readAllBytes());
             }
         }
+        files.putAll(added);
         Map<String, Head> heads = new LinkedHashMap<>();
         int skipped = 0;
         int rows = Math.max(1, (hashes.size() + COLUMNS - 1) / COLUMNS);

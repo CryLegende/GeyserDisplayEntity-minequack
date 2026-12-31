@@ -2,6 +2,7 @@ package me.geyserextensionists.geyserdisplayentity.entity;
 
 import me.geyserextensionists.geyserdisplayentity.GeyserDisplayEntity;
 import me.geyserextensionists.geyserdisplayentity.managers.ConfigManager;
+import me.geyserextensionists.geyserdisplayentity.skyhand.PackModels;
 import me.geyserextensionists.geyserdisplayentity.type.DisplayType;
 import me.geyserextensionists.geyserdisplayentity.util.BlockShapes;
 import me.geyserextensionists.geyserdisplayentity.util.DeltaUtils;
@@ -160,6 +161,10 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     // SkyHand: what carries this display on a player (see CarrierEntity), and the seat Geyser gave it there
     private CarrierEntity carrier;
     private Vector3f seatOnVehicle = Vector3f.ZERO;
+    // SkyHand: the model of the pack drawn in place of this display, which stays hidden (see PackModels)
+    private ModelEntity model;
+    // (its vehicle seats this display once more after it is gone, which must not bring the model back)
+    private boolean shows;
     // (banc seulement : -Dgde.debugMoves=true)
     private static final boolean DEBUG_MOVES = Boolean.getBoolean("gde.debugMoves");
 
@@ -180,6 +185,8 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
         applyKind();
         spawnAsKind();
         spawnHead();
+        shows = true;
+        placeModel();
     }
 
     @Override
@@ -193,6 +200,8 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
             carrier.despawnEntity();
             carrier = null;
         }
+        shows = false;
+        if (model != null && model.isValid()) model.despawnEntity();
         super.despawnEntity();
     }
 
@@ -214,6 +223,7 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     private void setCulled(boolean far) {
         culled = far;
         if (kind != wantedKind()) respawn();
+        placeModel();
         for (Entity passenger : new ArrayList<>(passengers)) {
             if (passenger instanceof ItemDisplayEntity display && display.culled != far) display.setCulled(far);
         }
@@ -318,6 +328,36 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
         session.sendUpstreamPacket(linkPacket);
     }
 
+    // SkyHand: the model rides what this display rides, unless it is too far to be seen
+    private void placeModel() {
+        if (model == null) return;
+        if (!shows || culled || vehicle == null || !vehicle.isValid()) {
+            if (model.isValid()) model.despawnEntity();
+        } else {
+            model.ride(vehicle);
+        }
+    }
+
+    // Geyser only despawns what is valid, and this display, hidden, never is: its model would stay for ever
+    @Override
+    public boolean isValid() {
+        return valid || (model != null && model.isValid());
+    }
+
+    private void showModel(PackModels.Model wanted, List<Float> values) {
+        if (model != null && model.model() != wanted) removeModel();
+        boolean first = model == null;
+        if (first) model = new ModelEntity(session, wanted, position);
+        model.show(values, (javaScale.getX() + javaScale.getY() + javaScale.getZ()) / 3);
+        if (first) placeModel();
+    }
+
+    private void removeModel() {
+        if (model == null) return;
+        if (model.isValid()) model.despawnEntity();
+        model = null;
+    }
+
     private boolean needsCarrier() {
         return valid && kind == Kind.BLOCK_CUBE && vehicle != null && vehicle.isValid() && !(vehicle instanceof SlotDisplayEntity);
     }
@@ -356,6 +396,7 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
         }
         super.setRiderSeatPosition(position);
         if (needsCarrier()) rideCarrier();
+        placeModel();
         // MineQuack: now riding something that moves, a falling block becomes a cube (see ridesMover)
         if (valid && kind != null && kind != wantedKind()) respawn();
     }
@@ -528,7 +569,7 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     }
 
     private Kind wantedKind() {
-        if (culled) return Kind.HIDDEN;
+        if (culled || model != null) return Kind.HIDDEN;
         if (!showsBlock()) return Kind.ITEM_RIG;
         if (needHide) return Kind.HIDDEN;
 
@@ -867,8 +908,21 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
             this.itemShape = null;
             setInvisible(true);
             removeHead();
+            removeModel();
             return;
         }
+
+        CustomModelData asked = stack.getDataComponentsPatch() == null ? null : stack.getDataComponentsPatch().get(DataComponentTypes.CUSTOM_MODEL_DATA);
+        PackModels.Model wanted = asked == null || asked.strings().isEmpty() ? null : PackModels.of(asked.strings().get(0));
+        if (wanted != null) {
+            this.item = ItemData.AIR;
+            this.itemBlock = null;
+            this.itemShape = null;
+            removeHead();
+            showModel(wanted, asked.floats());
+            return;
+        }
+        removeModel();
 
         // A player head with a profile: the item rig holds nothing and a skull entity draws the skin
         DataComponents headComponents = stack.getDataComponentsPatch();

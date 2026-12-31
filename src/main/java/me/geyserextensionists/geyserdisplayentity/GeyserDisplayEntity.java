@@ -11,6 +11,7 @@ import me.geyserextensionists.geyserdisplayentity.skyhand.HeadLibrary;
 import me.geyserextensionists.geyserdisplayentity.skyhand.HeadPack;
 import me.geyserextensionists.geyserdisplayentity.skyhand.Maintenance;
 import me.geyserextensionists.geyserdisplayentity.skyhand.PackHeads;
+import me.geyserextensionists.geyserdisplayentity.skyhand.PackModels;
 import me.geyserextensionists.geyserdisplayentity.skyhand.PatientForms;
 import me.geyserextensionists.geyserdisplayentity.skyhand.SkinStore;
 import me.geyserextensionists.geyserdisplayentity.skyhand.SkullWatch;
@@ -76,6 +77,7 @@ public class GeyserDisplayEntity implements Extension {
     // SkyHand: the player heads Geyser drew (heads.txt), their skins (skins/), and what this start registered of them
     private HeadLibrary heads;
     private PackHeads packHeads;
+    private PackModels packModels;
     private SkinStore skins;
     private Maintenance maintenance;
     private volatile Set<String> displayHeadsAtStart = Set.of();
@@ -116,9 +118,15 @@ public class GeyserDisplayEntity implements Extension {
             logger().error("Every start takes the new heads: " + err.getMessage());
             packHeads = new PackHeads(packHeadsFile, null);
         }
+        packModels = new PackModels(dataFolder().resolve("models"));
         heads.hashes(HeadLibrary.Kind.DISPLAY).forEach(skins::fetch);
         // before the pack is built: a head already downloaded is in it from this start
         scanHeads();
+        try {
+            packModels.settle(packHeads.of(HeadLibrary.Kind.DISPLAY) != null);
+        } catch (IOException | RuntimeException err) {
+            logger().error("Couldn't read the plugins' Bedrock models; what they draw is missing on Bedrock", err);
+        }
         saver.scheduleWithFixedDelay(() -> {
             scanHeads();
             saveHeads();
@@ -141,6 +149,11 @@ public class GeyserDisplayEntity implements Extension {
             }
         }
         if (added > 0) logger().info("New player heads in the scanned folders: " + added);
+        try {
+            packModels.scan(config.getStringList("heads.scan"), scannedAt);
+        } catch (IOException | RuntimeException err) {
+            logger().warning("Couldn't look for Bedrock models in the scanned jars: " + err);
+        }
         scannedAt = start;
     }
 
@@ -158,9 +171,10 @@ public class GeyserDisplayEntity implements Extension {
         if (hash != null && heads != null && heads.note(hash, HeadLibrary.Kind.DISPLAY)) skins.fetch(hash);
     }
 
-    /** SkyHand: heads noted since the start that the next start would register, when it is time for them. */
+    /** SkyHand: heads noted (or models changed) since the start that the next start would take, when it is time for them. */
     private boolean headsWaiting() {
         if (!packHeads.mayTakeNew(LocalDateTime.now())) return false;
+        if (packModels.waiting()) return true;
         for (String hash : heads.hashes(HeadLibrary.Kind.SKULL)) {
             if (!skullsAtStart.contains(hash)) return true;
         }
@@ -254,10 +268,27 @@ public class GeyserDisplayEntity implements Extension {
 
         ITEM_DISPLAY_BEDROCK = EntityUtils.findOrRegisterCustomDefinition(this, event, Identifier.of("geyser:item_display"));
         BLOCK_DISPLAY_BEDROCK = EntityUtils.findOrRegisterCustomDefinition(this, event, Identifier.of("geyser:block_display"));
+        for (PackModels.Model model : packModels.all()) {
+            try {
+                model.define(EntityUtils.findOrRegisterCustomDefinition(this, event, Identifier.of(model.identifier())));
+            } catch (RuntimeException err) {
+                logger().warning("Couldn't register the model " + model.identifier() + ": " + err);
+            }
+        }
     }
 
     @Subscribe
     public void onEntityPropertiesEvent(GeyserDefineEntityPropertiesEvent event) {
+        for (PackModels.Model model : packModels.all()) {
+            Identifier identifier = Identifier.of(model.identifier());
+            try {
+                model.properties().forEach((property, max) -> EntityUtils.registerInteger(event, event.properties(identifier), identifier, property, 0, max, 0));
+                logger().info("Model of a plugin: " + identifier);
+            } catch (RuntimeException err) {
+                model.define(null);
+                logger().warning("Couldn't register the properties of " + identifier + ": " + err);
+            }
+        }
         try {
             registerDisplayProperties(event, Identifier.of("geyser:item_display"));
             registerBlockRigProperties(event, Identifier.of("geyser:item_display"));
@@ -382,7 +413,7 @@ public class GeyserDisplayEntity implements Extension {
                     logger().error(PACK_FILE + " is missing from the jar; displays won't render on Bedrock");
                     return;
                 }
-                built = HeadPack.build(bundled, wanted, skins::read);
+                built = HeadPack.build(bundled, packModels.packFiles(), wanted, skins::read);
             }
             Path temp = pack.resolveSibling(PACK_FILE + ".tmp");
             Files.write(temp, built.pack());
