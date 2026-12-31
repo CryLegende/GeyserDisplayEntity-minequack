@@ -127,6 +127,9 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 - Une tête de plus change la version du pack, et chaque joueur Bedrock retélécharge tout. Geyser se relançait à chaque tête nouvelle dès que personne n'était connecté : 7 fois en une semaine. Elles attendent maintenant une seule relance par jour, entre les deux heures de `restart.heads-between` (`06:15-09:00`), quand aucun joueur Bedrock n'est connecté.
 - Toute autre relance (nouveau build de Geyser, `restart.max-days`, à la main) redonne exactement les têtes du dernier pack, notées dans `pack-heads.txt` (`skyhand/PackHeads`) : même version, rien à retélécharger. Pour prendre les têtes nouvelles tout de suite, supprimer ce fichier et relancer Geyser. Une valeur vide rend l'ancien comportement.
 
+**Modifié pour SkyHand le 31/12/2026 (1.0.17-skyhand.10) :** un texte affiché ne perd plus la fin d'une ligne.
+- Geyser coupe lui-même les lignes et compte certaines lettres plus larges que la police de Java (espace insécable, guillemets, accents fins) : « Acheter 1 750 000 SHC » devenait « SH » puis « C ». La largeur de ligne grandit de ce qui est compté en trop (`FittedTextDisplayEntity.TOO_WIDE`).
+
 ## Construire
 
 Il faut le JDK 21 ou plus, le jar de Geyser que l'on fait tourner (ici `Geyser-Velocity`) et `velocity.jar`, pour la bibliothèque adventure.
