@@ -30,6 +30,7 @@ public final class SkinStore {
 
     private final Path folder;
     private final Consumer<String> warn;
+    private final Consumer<String> absent;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL).build();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
@@ -40,9 +41,11 @@ public final class SkinStore {
     private final Set<String> queued = ConcurrentHashMap.newKeySet();
     private final Map<String, Long> failedAt = new ConcurrentHashMap<>();
 
-    public SkinStore(Path folder, Consumer<String> warn) {
+    /** @param absent told the hashes Mojang has no picture for (HTTP 404) */
+    public SkinStore(Path folder, Consumer<String> warn, Consumer<String> absent) {
         this.folder = folder;
         this.warn = warn;
+        this.absent = absent;
     }
 
     private Path path(String hash) {
@@ -65,6 +68,10 @@ public final class SkinStore {
                 failedAt.remove(hash);
             } catch (IOException | RuntimeException err) {
                 failedAt.put(hash, System.currentTimeMillis());
+                if (err instanceof java.io.FileNotFoundException) {
+                    absent.accept(hash);
+                    return;
+                }
                 warn.accept("Couldn't download the skin " + hash + ": " + err.getMessage());
             } catch (InterruptedException err) {
                 Thread.currentThread().interrupt();
@@ -79,6 +86,7 @@ public final class SkinStore {
                 .header("User-Agent", "GeyserDisplayEntity").GET().build();
         HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
         byte[] body = response.body();
+        if (response.statusCode() == 404) throw new java.io.FileNotFoundException(hash);
         if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
         if (body.length < PNG.length || body[0] != PNG[0] || body[1] != PNG[1] || body[2] != PNG[2] || body[3] != PNG[3]) {
             throw new IOException("not a PNG");

@@ -114,10 +114,14 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 - La rotation donnée par l'état du bloc (`x` et `y` de son fichier `blockstates`) est faite par l'extension, qui tourne le bloc entier autour de son centre : les cerclages d'un tonneau couché et l'écorce d'une bûche couchée sont dans le bon sens (`BlockShapes.Drawn`).
 - Barrières, murets, vitres et barreaux : toutes les pièces reliées sont dessinées ensemble. Un côté haut d'un muret est dessiné bas, et un bloc qui a plus de 64 états reliés (redstone, bibliothèque ciselée) garde sa pièce principale.
 - Une rotation propre à un os ne marche pas : le jeu la partage entre les géométries dont les os ont le même nom. Elle est donc mise sur les cubes.
-- `entity_alphatest` ignore `uv_anim` : les têtes utilisent `conduit_wind`, le même avec `USE_UV_ANIM`. L'image des têtes tient dans 2048 pixels jusqu'à 10 700 têtes (3 750 aujourd'hui).
+- `entity_alphatest` ignore `uv_anim` : les têtes utilisent `conduit_wind`, le même avec `USE_UV_ANIM`. L'image des têtes tient dans 2048 pixels jusqu'à 10 700 têtes.
 - Mesuré le 31/12 sur PC au spawn, sans limite d'images : 77 images par seconde, contre 41 à 50 avant. Le pack se télécharge et s'installe en 10 s.
 - Restent absents : bannières, panneaux, lits et ce que le jeu dessine sans modèle. Les coffres gardent leur boîte de remplacement. Un objet qui a sa propre pose (une enclume dans un cadre) prend celle d'un bloc ordinaire.
 - `tools/pot_shape.py` est retiré : un pot de fleurs a maintenant toutes ses boîtes.
+
+**Modifié pour SkyHand le 31/12/2026 (1.0.17-skyhand.8) :** plus de modèle déformé à la première rencontre, plus de fenêtre perdue.
+- Têtes connues d'avance (`heads.scan` de `config.yml`, `HeadLibrary.scan`) : une tête qu'aucun joueur Bedrock n'avait encore vue s'affichait droite et sans sa taille, et le modèle restait déformé jusqu'au démarrage suivant de Geyser. L'extension lit maintenant les fichiers des modèles, au démarrage puis toutes les 10 minutes, dans des dossiers et dans les jars d'un dossier (`…/plugins/*.jar`) : une scène rangée dans le jar de son plugin compte aussi, et un plugin ajouté ou retiré n'a rien à y changer. Une empreinte que Mojang ne connaît pas est oubliée sans bruit.
+- Fenêtre qui arrive pendant que le chat, un inventaire ou le menu pause est ouvert (`skyhand/PatientForms`) : Bedrock la refuse (`USER_BUSY`) et Geyser la croyait fermée par le joueur. Elle est renvoyée chaque seconde jusqu'à ce qu'elle s'affiche, deux minutes au plus.
 
 ## Construire
 

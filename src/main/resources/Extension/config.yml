@@ -57,6 +57,10 @@ show-plain-vanilla-blocks: true
 # skull; both from the next start. A skin not seen for this many days is forgotten (0: never).
 heads:
   forget-after-days: 120
+  # Where the models with player heads are written: those heads are drawn right from the first time a Bedrock player meets
+  # them. A folder gives its .yml, .json and .txt files; "…/plugins/*.jar" gives the same files inside every jar of that
+  # folder. Read at start, then every 10 minutes for what changed.
+  scan: []
 
 # Geyser Standalone only: restart Geyser when no Bedrock player is connected and something waits for a start (new heads,
 # a downloaded Geyser build), and at least every max-days (a renewed certificate, anything read at start). Geyser's start

@@ -10,6 +10,7 @@ import me.geyserextensionists.geyserdisplayentity.managers.ConfigManager;
 import me.geyserextensionists.geyserdisplayentity.skyhand.HeadLibrary;
 import me.geyserextensionists.geyserdisplayentity.skyhand.HeadPack;
 import me.geyserextensionists.geyserdisplayentity.skyhand.Maintenance;
+import me.geyserextensionists.geyserdisplayentity.skyhand.PatientForms;
 import me.geyserextensionists.geyserdisplayentity.skyhand.SkinStore;
 import me.geyserextensionists.geyserdisplayentity.skyhand.SkullWatch;
 import me.geyserextensionists.geyserdisplayentity.util.BlockShapes;
@@ -20,6 +21,7 @@ import org.geysermc.event.subscribe.Subscribe;
 import org.geysermc.geyser.api.command.Command;
 import org.geysermc.geyser.api.command.CommandSource;
 import org.geysermc.geyser.api.entity.property.GeyserEntityProperty;
+import org.geysermc.geyser.api.event.bedrock.SessionInitializeEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCommandsEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomSkullsEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
@@ -75,6 +77,7 @@ public class GeyserDisplayEntity implements Extension {
     private Maintenance maintenance;
     private volatile Set<String> displayHeadsAtStart = Set.of();
     private volatile Set<String> skullsAtStart = Set.of();
+    private long scannedAt;
     private final ScheduledExecutorService saver = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "GeyserDisplayEntity heads");
         thread.setDaemon(true);
@@ -96,14 +99,38 @@ public class GeyserDisplayEntity implements Extension {
         FileConfiguration config = configManager.getConfig();
         heads = new HeadLibrary(dataFolder().resolve("heads.txt"),
                 config.contains("heads.forget-after-days") ? config.getInt("heads.forget-after-days") : 120);
-        skins = new SkinStore(dataFolder().resolve("skins"), logger()::warning);
+        skins = new SkinStore(dataFolder().resolve("skins"), logger()::warning, heads::forget);
         try {
             logger().info("Player heads remembered: " + heads.load());
         } catch (IOException err) {
             logger().error("Couldn't read heads.txt; heads are noted again as Bedrock players meet them", err);
         }
         heads.hashes(HeadLibrary.Kind.DISPLAY).forEach(skins::fetch);
-        saver.scheduleWithFixedDelay(this::saveHeads, 10, 10, TimeUnit.MINUTES);
+        // before the pack is built: a head already downloaded is in it from this start
+        scanHeads();
+        saver.scheduleWithFixedDelay(() -> {
+            scanHeads();
+            saveHeads();
+        }, 10, 10, TimeUnit.MINUTES);
+    }
+
+    // SkyHand: heads of the models in the folders of heads.scan (config.yml), known before a Bedrock player meets them
+    private void scanHeads() {
+        FileConfiguration config = configManager.getConfig();
+        if (!config.contains("heads.scan")) return;
+        long start = System.currentTimeMillis();
+        int added = 0;
+        for (String folder : config.getStringList("heads.scan")) {
+            try {
+                List<String> hashes = heads.scan(folder, scannedAt);
+                hashes.forEach(skins::fetch);
+                added += hashes.size();
+            } catch (IOException | RuntimeException err) {
+                logger().warning("Couldn't read the heads of " + folder + ": " + err);
+            }
+        }
+        if (added > 0) logger().info("New player heads in the scanned folders: " + added);
+        scannedAt = start;
     }
 
     private void saveHeads() {
@@ -168,6 +195,13 @@ public class GeyserDisplayEntity implements Extension {
                         : "https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest"),
                 this::headsWaiting, this::saveHeads, logger()::info, logger()::warning);
         maintenance.start();
+    }
+
+    // SkyHand: a window that arrives while the player has the chat open waits instead of being lost (see PatientForms)
+    @Subscribe
+    public void onSession(SessionInitializeEvent event) {
+        String failed = PatientForms.install((GeyserSession) event.connection());
+        if (failed != null) logger().warning("Windows sent while the chat is open are lost on this Geyser build: " + failed);
     }
 
     @Subscribe
