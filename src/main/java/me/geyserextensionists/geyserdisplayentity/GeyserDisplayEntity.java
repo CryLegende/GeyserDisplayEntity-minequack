@@ -5,7 +5,7 @@ import me.geyserextensionists.geyserdisplayentity.entity.BlockDisplayEntity;
 import me.geyserextensionists.geyserdisplayentity.entity.FurnitureFrameEntity;
 import me.geyserextensionists.geyserdisplayentity.entity.ItemDisplayEntity;
 import me.geyserextensionists.geyserdisplayentity.entity.SlotDisplayEntity;
-import me.geyserextensionists.geyserdisplayentity.entity.TurnedTextDisplayEntity;
+import me.geyserextensionists.geyserdisplayentity.entity.FittedTextDisplayEntity;
 import me.geyserextensionists.geyserdisplayentity.managers.ConfigManager;
 import me.geyserextensionists.geyserdisplayentity.skyhand.HeadLibrary;
 import me.geyserextensionists.geyserdisplayentity.skyhand.HeadPack;
@@ -265,15 +265,15 @@ public class GeyserDisplayEntity implements Extension {
                     + "the extension is updated for it", err);
         }
 
-        // MineQuack: Geyser's own text displays, with their translation turned by the yaw (see TurnedTextDisplayEntity).
+        // SkyHand: Geyser's own text displays, with a distance cap and coloured plates at their Java shape (see FittedTextDisplayEntity).
         // The registry refuses a second definition, so swap the factory of Geyser's one
         try {
             java.lang.reflect.Field factory = EntityTypeDefinition.class.getDeclaredField("factory");
             factory.setAccessible(true);
-            factory.set(VanillaEntities.TEXT_DISPLAY, (org.geysermc.geyser.entity.factory.EntityFactory<TurnedTextDisplayEntity>) TurnedTextDisplayEntity::new);
-            logger().info("Text displays: translation turned by the yaw");
+            factory.set(VanillaEntities.TEXT_DISPLAY, (org.geysermc.geyser.entity.factory.EntityFactory<FittedTextDisplayEntity>) FittedTextDisplayEntity::new);
+            logger().info("Text displays: capped distance, coloured plates at their Java shape");
         } catch (Throwable err) {
-            logger().warning("Couldn't turn text display translations (Geyser's own text displays kept): " + err);
+            logger().warning("Couldn't fit the text displays (Geyser's own text displays kept): " + err);
         }
 
         // SkyHand: invisible item frames show only their item (see HiddenFrameEntity), same factory swap

@@ -58,7 +58,7 @@ public class ConfigManager {
         this.drawItemFrames = config.getBoolean("draw.item-frames");
 
         // MineQuack: Bedrock players don't see a text display farther than this (blocks, 0 = always); 10 if unset
-        this.textMaxDistance = config.contains("text-displays.max-distance") ? config.getDouble("text-displays.max-distance") : 10;
+        this.textMaxDistance = config.contains("text-displays.max-distance") ? config.getDouble("text-displays.max-distance") : 24;
         // MineQuack: and no block or item display farther than its Java view range (view_range x 64), nor than this
         // (blocks, 0 = no cap); 48 and the view range if unset
         this.displayMaxDistance = config.contains("displays.max-distance") ? config.getDouble("displays.max-distance") : 48;

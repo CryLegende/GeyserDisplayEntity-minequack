@@ -13,7 +13,7 @@ Geyser les ignore : Bedrock n'a pas ces entités. Cette version est celle du ré
 | Objet d'un bloc vanilla (laine, dalle…) | Comme un bloc. |
 | Objet plat vanilla (épée, flèche, poisson…) | Une plaque d'un pixel d'épaisseur avec la texture de l'objet, placée comme Java (`item/generated`, `item/handheld`). Une seule face, vue des deux côtés : de dos, l'objet est retourné, comme en Java. |
 | Coffre (dessiné en Java par un rendu à part, sans modèle de bloc) | Une boîte de 14 × 14 × 14 pixels, avec la texture la plus proche (planches, obsidienne, cuivre). |
-| `text_display` | Traduit par Geyser : depuis son build 1311, un texte primitif Bedrock, dans le monde, à sa taille et sa rotation Java, caché derrière les murs. Cette version tourne son décalage (`translation`) avec le lacet du display, comme Java (Geyser tourne le texte mais ajoute le décalage tel quel), et ne le montre pas à un joueur Bedrock à plus de `text-displays.max-distance` blocs (10 par défaut, 0 = seulement la distance de vue Java). |
+| `text_display` | Traduit par Geyser : depuis son build 1311, un texte primitif Bedrock, dans le monde, à sa taille et sa rotation Java, caché derrière les murs. Cette version garde sa forme à une plaque de couleur étirée (texte vide à fond coloré), et ne montre pas un texte à un joueur Bedrock à plus de `text-displays.max-distance` blocs (24 par défaut, 0 = seulement la distance de vue Java). |
 | Pot de fleurs (`flower_pot`, `potted_*`) | La boîte extérieure du pot (terre cuite autour, terre dessus), au lieu du seul cube de terre. |
 
 ### Glissement (manèges, canards, ballons)
@@ -100,6 +100,13 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 - `tools/heads_pack.py`, `heads.tsv` et la liste du dépôt sont retirés : `tools/skyhand-build.sh` ne construit plus que les blocs et les objets.
 
 **Modifié pour SkyHand le 24/12/2026 (1.0.16-skyhand.5) :** les joueurs Bedrock entrent encore quand Microsoft ne répond pas (`skyhand/MicrosoftKeys`). Geyser vérifie chaque connexion avec des clés lues chez Microsoft et les relit toutes les heures : les dernières lues servent maintenant jusqu'aux suivantes. Un redémarrage qui peut attendre attend que Microsoft réponde, car Geyser refuse de démarrer sans lui.
+
+**Modifié pour SkyHand le 31/12/2026 (1.0.16-skyhand.6) :** relu côte à côte avec Java, au vrai client Bedrock 1.26.71.
+- Les côtés gauche et droit de chaque tête de joueur et de chaque bloc dessiné en cube étaient échangés : dans un fichier de géométrie Bedrock, `east` est le côté de -X (`BEDROCK_FACE` de `tools/block_renderer/generate.py`).
+- Plaque de couleur (texte vide à fond coloré, étiré pour faire un liseré ou un panneau) : elle garde sa forme. Un texte Bedrock n'a qu'une échelle ; la plaque est réécrite avec le nombre d'espaces et de lignes qui lui donne la bonne forme (`FittedTextDisplayEntity`, ancien `TurnedTextDisplayEntity`).
+- Le décalage d'un texte n'est plus tourné ici : Geyser le fait maintenant, et le tourner deux fois plaçait du mauvais côté les textes d'un panneau tourné vers l'est ou l'ouest.
+- `text-displays.max-distance` passe de 10 à 24 blocs : pas plus de travail pour la carte graphique, et le nom des box se lit dès l'arrivée.
+- `block-displays.force-cube` passe à `true` : depuis Bedrock 1.26.70, un `falling_block` oublie le sens de son bloc (une bûche couchée se dressait).
 
 ## Construire
 

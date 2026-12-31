@@ -24,8 +24,8 @@ NORMALS = {"north": (0, 0, -1), "south": (0, 0, 1), "east": (1, 0, 0), "west": (
 DIRECTION = {v: k for k, v in NORMALS.items()}
 
 # Which Bedrock geometry face shows each Java face. The pack's bone space has Z flipped against Java's world axes,
-# so north and south swap.
-BEDROCK_FACE = {"north": "south", "south": "north", "east": "east", "west": "west", "up": "up", "down": "down"}
+# so north and south swap. Bedrock geometry files name east the side at -X, so east and west swap too
+BEDROCK_FACE = {"north": "south", "south": "north", "east": "west", "west": "east", "up": "up", "down": "down"}
 SHORT = {"north": "n", "south": "s", "east": "e", "west": "w", "up": "u", "down": "d"}
 
 # Default biome colours for tinted faces (plains), as Java's BlockColors would use outside a world

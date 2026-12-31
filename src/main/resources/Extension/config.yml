@@ -17,19 +17,19 @@ general:
   # Equip custom items (items with custom mapping) to hand
   hand: false
 
-# Blocks in displays: block displays, and item displays of unmapped vanilla block items. Plain ones (unrotated, one
-# block in size) are shown as Bedrock falling blocks, which draw the exact block. Every other one is drawn by the
-# resource pack's block cube: the block's box (its biggest part, for blocks made of several) with its textures, at any
-# size, stretch and rotation.
+# Blocks in displays: block displays, and item displays of unmapped vanilla block items. They are drawn by the resource
+# pack's block cube: the block's box (its biggest part, for blocks made of several) with its textures, at any size,
+# stretch and rotation.
 block-displays:
-  # Draw plain blocks with the block cube too, instead of falling blocks
-  force-cube: false
+  # Draw plain blocks (unrotated, one block in size) with the block cube too. false: with Bedrock falling blocks, which
+  # since Bedrock 1.26.70 forget the way the block faces (a log or a furnace always looks the same way)
+  force-cube: true
 
 # Text displays: Geyser (build 1311 and later) draws them as Bedrock primitive text, in the world at their Java size,
 # hidden behind walls. Don't show one to a Bedrock player farther than this many blocks, nor than its Java view range
 # (0: only the view range)
 text-displays:
-  max-distance: 10
+  max-distance: 24
 
 # Block and item displays: a Bedrock player (a phone especially) slows down with many of them in view. Don't show one
 # farther than its Java view range (view_range x 64 blocks, what a Java client does), nor than max-distance (0: no cap)
