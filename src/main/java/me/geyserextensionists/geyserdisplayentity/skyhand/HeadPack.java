@@ -16,8 +16,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,47 +26,34 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * SkyHand: this extension's pack with the faces of player heads added, built at each start from the pack in the jar. Every
- * head becomes a box of 8 x 8 x 8 pixels whose six faces are textures of the pack, so a head in an item display is drawn
- * with its real size and rotation instead of the upright skull entity.
+ * SkyHand: this extension's pack with the faces of player heads added, built at each start from the pack in the jar. A
+ * head is drawn as a cube of the pack, so a head in an item display has its real size and rotation instead of the upright
+ * skull entity.
  * <p>
- * Faces follow the item model's space before the item display's half turn: the face looks to +Z (south), the head's right
- * side is on -X (west). Each face texture is the 8 x 8 face itself, drawn whole on the box (flag 16 of geyser:b_flags,
- * added to the cube's render controllers here). The hat layer is drawn over the head; Java draws it 0.25 px bigger on
- * every side, so a head with a hat gets an 8.5 px box.
+ * All the heads are tiles of one image: six faces of 8 x 8, side by side in the order of the pack's head geometries (north,
+ * south, east, west, up, down). With an image each, the client drew thousands of them one by one. They follow the item model's space before the item display's half turn: the face looks to +Z
+ * (south), the head's right side is on -X (west). The hat layer is drawn over the head, on the bigger cube Java gives it.
  */
 public final class HeadPack {
 
-    /** The texture numbers of a head's faces (north, south, east, west, up, down), and whether its hat layer shows. */
-    public record Faces(int[] textures, boolean hat) {
+    /** The number of a head's tile, and whether its hat layer shows. */
+    public record Head(int texture, boolean hat) {
     }
 
     /** The pack, the heads it draws, and the skins that couldn't be used (missing or not a skin). */
-    public record Result(byte[] pack, Map<String, Faces> heads, int skipped) {
+    public record Result(byte[] pack, Map<String, Head> heads, int skipped) {
     }
 
-    private static final String ITEM_ENTITY = "entity/item_display.entity.json";
-    private static final String BLOCK_ENTITY = "entity/block_display.entity.json";
     private static final String RENDER_CONTROLLERS = "render_controllers/geyser_block.render_controllers.json";
+    private static final List<String> HEAD_CONTROLLERS = List.of("controller.render.geyser_head", "controller.render.geyser_hat");
+    // Heads side by side in the image: 42 x 48 pixels, just under the 2048 every phone accepts
+    private static final int COLUMNS = 42;
     private static final String MANIFEST = "manifest.json";
-    private static final String HEAD_FLAG = "(math.mod(math.floor(q.property('geyser:b_flags') / 16), 2) == 1)";
     // Skin regions (x, y) of the 8 x 8 head faces, for each box face in model space (front = south), in texture order
     private static final int[][] FACES = {{24, 8}, {8, 8}, {16, 8}, {0, 8}, {8, 0}, {16, 0}};
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private HeadPack() {
-    }
-
-    private record Pixels(int[] argb) {
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof Pixels p && Arrays.equals(argb, p.argb);
-        }
-
-        @Override
-        public int hashCode() {
-            return Arrays.hashCode(argb);
-        }
     }
 
     public static Result build(InputStream basePack, List<String> hashes, Function<String, BufferedImage> skins) throws IOException {
@@ -78,19 +63,10 @@ public final class HeadPack {
                 if (!entry.isDirectory()) files.put(entry.getName(), zip.readAllBytes());
             }
         }
-        JsonObject item = json(files, ITEM_ENTITY);
-        JsonObject block = json(files, BLOCK_ENTITY);
-        JsonObject itemTextures = textures(item);
-        int count = 0;
-        for (String key : itemTextures.keySet()) {
-            if (key.length() > 1 && key.charAt(0) == 't' && key.substring(1).chars().allMatch(Character::isDigit)) {
-                count = Math.max(count, Integer.parseInt(key.substring(1)) + 1);
-            }
-        }
-
-        Map<Pixels, Integer> seen = new HashMap<>();
-        Map<String, Faces> heads = new LinkedHashMap<>();
+        Map<String, Head> heads = new LinkedHashMap<>();
         int skipped = 0;
+        int rows = Math.max(1, (hashes.size() + COLUMNS - 1) / COLUMNS);
+        BufferedImage all = new BufferedImage(COLUMNS * 8 * FACES.length, rows * 8, BufferedImage.TYPE_INT_ARGB);
         for (String hash : hashes) {
             BufferedImage skin = skins.apply(hash);
             if (skin == null || skin.getWidth() != 64 || (skin.getHeight() != 32 && skin.getHeight() != 64)) {
@@ -98,36 +74,20 @@ public final class HeadPack {
                 continue;
             }
             boolean hat = hatUsed(skin);
-            int[] textures = new int[6];
-            for (int f = 0; f < 6; f++) {
-                int[] face = face(skin, FACES[f][0], FACES[f][1], hat);
-                Integer index = seen.get(new Pixels(face));
-                if (index == null) {
-                    index = count++;
-                    seen.put(new Pixels(face), index);
-                    files.put("textures/geyser_display/heads/" + index + ".png", png(face));
-                    for (JsonObject entity : List.of(item, block)) {
-                        textures(entity).addProperty("t" + index, "textures/geyser_display/heads/" + index);
-                    }
-                }
-                textures[f] = index;
-            }
-            heads.put(hash, new Faces(textures, hat));
+            int index = heads.size();
+            int x = index % COLUMNS * 8 * FACES.length, y = index / COLUMNS * 8;
+            for (int f = 0; f < FACES.length; f++) all.setRGB(x + 8 * f, y, 8, 8, face(skin, FACES[f][0], FACES[f][1], hat), 0, 8);
+            heads.put(hash, new Head(index, hat));
         }
-        files.put(ITEM_ENTITY, GSON.toJson(item).getBytes(StandardCharsets.UTF_8));
-        files.put(BLOCK_ENTITY, GSON.toJson(block).getBytes(StandardCharsets.UTF_8));
+        files.put("textures/geyser_display/heads.png", png(all));
 
         JsonObject controllers = json(files, RENDER_CONTROLLERS);
-        for (Map.Entry<String, JsonElement> entry : controllers.getAsJsonObject("render_controllers").entrySet()) {
-            JsonObject controller = entry.getValue().getAsJsonObject();
-            JsonArray array = controller.getAsJsonObject("arrays").getAsJsonObject("textures").getAsJsonArray("Array.textures");
-            for (int i = array.size(); i < count; i++) array.add("Texture.t" + i);
-            // A head face is its whole texture, whatever the box size (8 or 8.5 px)
-            JsonObject uv = controller.getAsJsonObject("uv_anim");
-            if (uv != null && !uv.getAsJsonArray("offset").get(0).getAsString().contains(HEAD_FLAG)) {
-                uv.add("offset", conditional(uv.getAsJsonArray("offset"), "0"));
-                uv.add("scale", conditional(uv.getAsJsonArray("scale"), "1"));
-            }
+        for (String name : HEAD_CONTROLLERS) {
+            JsonObject tile = new JsonObject();
+            tile.add("offset", pair("math.mod(q.property('geyser:b_texture'), " + COLUMNS + ") / " + COLUMNS,
+                    "math.floor(q.property('geyser:b_texture') / " + COLUMNS + ") / " + rows));
+            tile.add("scale", pair("1 / " + COLUMNS, "1 / " + rows));
+            controllers.getAsJsonObject("render_controllers").getAsJsonObject(name).add("uv_anim", tile);
         }
         files.put(RENDER_CONTROLLERS, GSON.toJson(controllers).getBytes(StandardCharsets.UTF_8));
 
@@ -166,14 +126,11 @@ public final class HeadPack {
         return JsonParser.parseString(new String(data, StandardCharsets.UTF_8)).getAsJsonObject();
     }
 
-    private static JsonObject textures(JsonObject entity) {
-        return entity.getAsJsonObject("minecraft:client_entity").getAsJsonObject("description").getAsJsonObject("textures");
-    }
-
-    private static JsonArray conditional(JsonArray expressions, String whenHead) {
-        JsonArray out = new JsonArray();
-        for (JsonElement expression : expressions) out.add(HEAD_FLAG + " ? " + whenHead + " : (" + expression.getAsString() + ")");
-        return out;
+    private static JsonArray pair(String x, String y) {
+        JsonArray pair = new JsonArray();
+        pair.add(x);
+        pair.add(y);
+        return pair;
     }
 
     private static int digest(Map<String, byte[]> files) {
@@ -234,10 +191,8 @@ public final class HeadPack {
         return (int) Math.max(0, Math.min(255, Math.round(value)));
     }
 
-    private static byte[] png(int[] argb) throws IOException {
-        BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
-        image.setRGB(0, 0, 8, 8, argb, 0, 8);
-        ByteArrayOutputStream out = new ByteArrayOutputStream(256);
+    private static byte[] png(BufferedImage image) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(512);
         ImageIO.write(image, "png", out);
         return out.toByteArray();
     }

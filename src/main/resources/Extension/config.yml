@@ -18,7 +18,7 @@ general:
   hand: false
 
 # Blocks in displays: block displays, and item displays of unmapped vanilla block items. They are drawn by the resource
-# pack's block cube: the block's box (its biggest part, for blocks made of several) with its textures, at any size,
+# pack's block models: every box of the block with its textures, at any size,
 # stretch and rotation.
 block-displays:
   # Draw plain blocks (unrotated, one block in size) with the block cube too. false: with Bedrock falling blocks, which

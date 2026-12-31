@@ -26,6 +26,7 @@ public class BlockDisplayEntity extends ItemDisplayEntity {
 
     private BlockDefinition block;
     private BlockShapes.Shape shape;
+    private Quaternionf turn = Quaternionf.IDENTITY;
     private boolean standIn;
 
     // Bedrock spawn waits for the first metadata, so the entity is created as the right kind straight away
@@ -68,7 +69,9 @@ public class BlockDisplayEntity extends ItemDisplayEntity {
         // Bedrock draws a falling block half a turn from the same block placed in the world, whatever the entity's
         // rotation, so send the state turned half a turn to cancel it out
         block = session.getBlockMappings().getBedrockBlock(halfTurn(state).javaId());
-        shape = BlockShapes.forState(javaId);
+        BlockShapes.Drawn drawn = BlockShapes.forState(javaId);
+        shape = drawn == null ? null : drawn.shape();
+        turn = drawn == null ? Quaternionf.IDENTITY : drawn.turn();
         // MineQuack: a chest gets a chest-sized stand-in box (Bedrock draws no falling chest)
         standIn = false;
         if (shape == null) {
@@ -136,7 +139,8 @@ public class BlockDisplayEntity extends ItemDisplayEntity {
 
     @Override
     protected Vector3f cubeOrigin() {
-        return Vector3f.ZERO;
+        // SkyHand: the block turns around its centre, the cube around the block's corner
+        return BLOCK_CENTER.sub(turn.rotate(BLOCK_CENTER));
     }
 
     @Override
@@ -152,7 +156,7 @@ public class BlockDisplayEntity extends ItemDisplayEntity {
 
     @Override
     protected Quaternionf modelRotation() {
-        return Quaternionf.IDENTITY;
+        return turn;
     }
 
     @Override

@@ -87,7 +87,7 @@ ent_i = json.loads(pin.read('entity/item_display.entity.json'))
 rc = json.loads(pin.read('render_controllers/geyser_block.render_controllers.json'))
 tex_b = ent_b['minecraft:client_entity']['description']['textures']
 tex_i = ent_i['minecraft:client_entity']['description']['textures']
-arrays = [c['arrays']['textures']['Array.textures'] for c in rc['render_controllers'].values()]
+arrays = [c['arrays']['textures']['Array.textures'] for c in rc['render_controllers'].values() if 'arrays' in c]
 next_tex = len(arrays[0])
 assert all(len(a) == next_tex for a in arrays)
 
@@ -128,9 +128,9 @@ for path in sorted(n for n in names if n.startswith('assets/minecraft/items/') a
     idx = by_texture[layer0]
     # drapeaux : 4 = objet plat, 8 = tenu a la main (epee, hache...)
     flags = 4 | (8 if handheld else 0)
-    # une seule face, au sud (l'avant d'un objet Java) : le pack la dessine des deux cotes, une face nord se
-    # verrait a travers, en miroir (objets doubles en X)
-    new_lines.append('shape\t%d\t0\t0\t7.5\t16\t16\t8.5\t-1\t%d\t-1\t-1\t-1\t-1\t%d' % (shape_count, idx, flags))
+    # la geometrie 2 de generate.py : une seule face, au sud (l'avant d'un objet Java). Le pack la dessine des deux
+    # cotes, une face nord se verrait a travers, en miroir (objets doubles en X)
+    new_lines.append('shape\t%d\t2\t%d\t%d' % (shape_count, idx, flags))
     new_lines.append('item\t%s\t%d' % (item_id, shape_count))
     shape_count += 1
     added += 1

@@ -70,6 +70,7 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
 
     // Bedrock entity models face the opposite way to Java's world axes at yaw 0
     private static final Quaternionf MODEL_SPACE = Quaternionf.fromAngleDegAxis(180f, 0f, 1f, 0f);
+    private static final Vector3f HALF = Vector3f.from(0.5f, 0.5f, 0.5f);
     private static final Quaternionf HALF_TURN = Quaternionf.fromAngleDegAxis(180f, 0f, 1f, 0f);
 
     // Right rotation of the block cube; translation, left rotation and scale reuse geyser:t_*, geyser:r_* and geyser:s_*
@@ -77,11 +78,10 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     public static final String RIGHT_ROTATION_Y = "geyser:b_rry";
     public static final String RIGHT_ROTATION_Z = "geyser:b_rrz";
 
-    // The block's box in pixels, and the texture index per face (north, south, east, west, up, down; -1 draws none)
-    public static final String[] BOX = {"geyser:bx1", "geyser:by1", "geyser:bz1", "geyser:bx2", "geyser:by2", "geyser:bz2"};
-    public static final String[] FACES = {"geyser:bf_n", "geyser:bf_s", "geyser:bf_e", "geyser:bf_w", "geyser:bf_u", "geyser:bf_d"};
-    // 1: translucent textures (blend instead of cutout); 2: the box is centred on the origin (item models)
-    public static final String FLAGS = "geyser:b_flags";
+    // The numbers of the pack's geometry and texture, and whether the texture is translucent (blend instead of cutout)
+    public static final String MODEL = "geyser:b_model";
+    public static final String TEXTURE = "geyser:b_texture";
+    public static final String BLEND = "geyser:b_blend";
 
     // Switches geyser:item_display between the item rig (0) and the block cube (1)
     public static final String BLOCK_MODE = "geyser:b_mode";
@@ -447,7 +447,7 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     }
 
     /**
-     * Whether the cube's box is centred on the display (item models) rather than starting at its corner (blocks).
+     * Whether the model is centred on the display (items) rather than starting at its corner (blocks).
      */
     protected boolean centredModel() {
         return true;
@@ -721,7 +721,10 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
         BlockShapes.Shape shape = cubeShape();
         if (shape == null) return;
 
-        Vector3f origin = javaLeftRotation.rotate(javaRightRotation.rotate(cubeOrigin()).mul(javaScale));
+        Vector3f from = cubeOrigin();
+        // The pack's models start at their block's corner; Java centres the model of an item on the display
+        if (centredModel()) from = from.sub(modelRotation().rotate(HALF).mul(modelScale()));
+        Vector3f origin = javaLeftRotation.rotate(javaRightRotation.rotate(from).mul(javaScale));
         Vector3f position = orientation().rotate(javaTranslation.add(origin));
         // Bedrock animation positions are in pixels, with Z flipped against Java's world axes
         setFloat("geyser:t_x", position.getX() * 16);
@@ -747,15 +750,9 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
         setFloat(RIGHT_ROTATION_Y, right.getY());
         setFloat(RIGHT_ROTATION_Z, right.getZ());
 
-        // Item models are centred on the display, blocks start at its corner
-        float offset = centredModel() ? 8 : 0;
-        for (int i = 0; i < 3; i++) {
-            setFloat(BOX[i], shape.from()[i] - offset);
-            setFloat(BOX[i + 3], shape.to()[i] - offset);
-        }
-        for (int i = 0; i < 6; i++) setInt(FACES[i], shape.faces()[i]);
-        // SkyHand: 16 = a player head, whose faces are whole textures (whatever the box size)
-        setInt(FLAGS, (shape.translucent() ? 1 : 0) | (centredModel() ? 2 : 0) | (shape.head() ? 16 : 0));
+        setInt(MODEL, shape.geometry());
+        setInt(TEXTURE, shape.texture());
+        setInt(BLEND, shape.translucent() ? 1 : 0);
     }
 
     // Bedrock bones rotate Z * Y * X in model space, with the X and Y angles negated

@@ -392,9 +392,9 @@ public class GeyserDisplayEntity implements Extension {
         EntityUtils.registerFloat(event, existing, entityIdentifier, ItemDisplayEntity.RIGHT_ROTATION_X, MIN_VALUE, MAX_VALUE, 0F);
         EntityUtils.registerFloat(event, existing, entityIdentifier, ItemDisplayEntity.RIGHT_ROTATION_Y, MIN_VALUE, MAX_VALUE, 0F);
         EntityUtils.registerFloat(event, existing, entityIdentifier, ItemDisplayEntity.RIGHT_ROTATION_Z, MIN_VALUE, MAX_VALUE, 0F);
-        for (String box : ItemDisplayEntity.BOX) EntityUtils.registerFloat(event, existing, entityIdentifier, box, MIN_VALUE, MAX_VALUE, 0F);
-        for (String face : ItemDisplayEntity.FACES) EntityUtils.registerInteger(event, existing, entityIdentifier, face, -1, MAX_VALUE, -1);
-        EntityUtils.registerInteger(event, existing, entityIdentifier, ItemDisplayEntity.FLAGS, 0, 3, 0);
+        EntityUtils.registerInteger(event, existing, entityIdentifier, ItemDisplayEntity.MODEL, 0, MAX_VALUE, 0);
+        EntityUtils.registerInteger(event, existing, entityIdentifier, ItemDisplayEntity.TEXTURE, 0, MAX_VALUE, 0);
+        EntityUtils.registerInteger(event, existing, entityIdentifier, ItemDisplayEntity.BLEND, 0, 1, 0);
     }
 
     // Apply the reloaded settings to displays already in view

@@ -1,20 +1,22 @@
 """Generate the block renderer's data from a vanilla Java client jar.
 
 Bedrock has no entity that draws an arbitrary block scaled and rotated freely, so block displays (and item displays of
-block items) are drawn by the resource pack's own cube: one geometry per face, each textured from a list of the
-vanilla block textures and cut down to the block's box. This script produces:
+block items) are drawn by the resource pack: a list of geometries and a list of textures, and one render controller that
+picks one of each by number. One draw per block, whatever its shape. This script produces:
 
-  * src/main/resources/block_render.tsv - per block, its blockstate rules leading to a shape (box + face textures),
+  * src/main/resources/block_render.tsv - per block, its blockstate rules leading to a shape (geometry + texture),
     and per block item the shape of its item model. The extension reads it at startup.
-  * pack/textures/geyser_display/blocks/*.png - the block textures (first animation frame, biome tint baked in).
+  * pack/textures/geyser_display/blocks/*.png - the block textures (first animation frame, biome tint baked in). A block
+    that shows several textures has them side by side in one image.
   * pack/entity, pack/models/entity, pack/render_controllers, pack/animations - the files that list those textures.
 
-Only one box per model is used: the biggest element. Blocks made of several boxes (stairs, connected fences, ...)
-show their main box.
+Every box of a model is drawn, with its UVs and rotations. Geometries are shared: all the wooden stairs use the same
+three, each with its own texture, and every block with the same texture on six sides uses the same cube. A blockstate's x
+and y rotations are left to the extension, which turns the drawn block, so a barrel lying down has its hoops the right way.
 
 Usage: uv run --with pillow python tools/block_renderer/generate.py <client.jar> [repo root]
 """
-import io, json, sys, zipfile
+import io, itertools, json, math, sys, zipfile
 from pathlib import Path
 
 from PIL import Image
@@ -26,7 +28,13 @@ DIRECTION = {v: k for k, v in NORMALS.items()}
 # Which Bedrock geometry face shows each Java face. The pack's bone space has Z flipped against Java's world axes,
 # so north and south swap. Bedrock geometry files name east the side at -X, so east and west swap too
 BEDROCK_FACE = {"north": "south", "south": "north", "east": "west", "west": "east", "up": "up", "down": "down"}
-SHORT = {"north": "n", "south": "s", "east": "e", "west": "w", "up": "u", "down": "d"}
+
+# Java draws a chest without a block model: a chest-sized box with the texture of the closest block stands in for it
+CHESTS = {"chest": "oak_planks", "trapped_chest": "oak_planks", "ender_chest": "obsidian", "copper_chest": "copper_block",
+          "exposed_copper_chest": "exposed_copper", "weathered_copper_chest": "weathered_copper",
+          "oxidized_copper_chest": "oxidized_copper", "waxed_copper_chest": "copper_block",
+          "waxed_exposed_copper_chest": "exposed_copper", "waxed_weathered_copper_chest": "weathered_copper",
+          "waxed_oxidized_copper_chest": "oxidized_copper"}
 
 # Default biome colours for tinted faces (plains), as Java's BlockColors would use outside a world
 GRASS, FOLIAGE = (0x91, 0xBD, 0x59), (0x77, 0xAB, 0x2F)
@@ -82,11 +90,37 @@ def resolve_texture(textures, ref, depth=0):
     return None if not ref or ref.startswith("#") else (ref if ":" in ref else "minecraft:" + ref)
 
 
-def main_element(elements):
-    def size(e):
-        d = [abs(t - f) for f, t in zip(e["from"], e["to"])]
-        return (d[0] * d[1] * d[2], d[0] * d[1] + d[1] * d[2] + d[0] * d[2])
-    return max(elements, key=size)
+def default_uv(face, lo, hi):
+    """Java's UV of a face without one: [u1, v1, u2, v2]."""
+    (x1, y1, z1), (x2, y2, z2) = lo, hi
+    return {"down": [x1, 16 - z2, x2, 16 - z1], "up": [x1, z1, x2, z2],
+            "north": [16 - x2, 16 - y2, 16 - x1, 16 - y1], "south": [x1, 16 - y2, x2, 16 - y1],
+            "west": [z1, 16 - y2, z2, 16 - y1], "east": [16 - z2, 16 - y2, 16 - z1, 16 - y1]}[face]
+
+
+def turned_uv(uv, quarter_turns):
+    """The UV that shows, in a texture turned clockwise by that many quarter turns, what uv shows turned on its face."""
+    for _ in range(quarter_turns % 4):
+        u1, v1, u2, v2 = uv
+        uv = [16 - v2, u1, 16 - v1, u2]
+    return uv
+
+
+def element_rotation(element):
+    """(angles x y z, origin) of an element's own rotation, or None."""
+    rotation = element.get("rotation")
+    if not rotation:
+        return None
+    if "axis" in rotation:
+        angles = [rotation.get("angle", 0) if rotation["axis"] == axis else 0 for axis in "xyz"]
+    else:
+        angles = [rotation.get(axis, 0) for axis in "xyz"]
+    return (angles, rotation.get("origin", [8, 8, 8])) if any(angles) else None
+
+
+def number(v):
+    v = round(v, 4)
+    return int(v) if v == int(v) else v
 
 
 def rotation_matrix(x, y):
@@ -113,6 +147,18 @@ class Generator:
         self.translucent = set()
         self.shapes = {}        # shape tuple -> index
         self.images = {}        # index -> PIL image
+        self.geometries = {}    # (tiles, cubes, texture height) as JSON -> index
+        # The first geometries have fixed numbers: a player head and a head with a hat (skyhand/HeadPack.java: six faces of
+        # 8 x 8 side by side; Java draws the hat 0.25 px bigger), then a flat item (tools/flat_items_pack.py: a plate with
+        # one face, at the front; the pack draws both its sides)
+        for grown in (0, 0.25):
+            self.geometry(6, [{"origin": [number(4 - grown), number(-grown), number(-12 - grown)],
+                               "size": [number(8 + 2 * grown)] * 3,
+                               "uv": {BEDROCK_FACE[f]: {"uv": [8 * i, 0], "uv_size": [8, 8]} for i, f in enumerate(FACES)}}], 8)
+        self.geometry(1, [{"origin": [0, 0, -8.5], "size": [16, 16, 1], "uv": {BEDROCK_FACE["south"]: {"uv": [0, 0], "uv_size": [16, 16]}}}])
+
+    def geometry(self, tiles, cubes, size=16):
+        return self.geometries.setdefault(json.dumps([tiles, cubes, size]), len(self.geometries))
 
     def texture(self, name, tint):
         key = (name, tint)
@@ -130,6 +176,11 @@ class Generator:
                 for py in range(image.height):
                     r, g, b, a = pixels[px, py]
                     pixels[px, py] = (r * tint[0] // 255, g * tint[1] // 255, b * tint[2] // 255, a)
+        return self.add_image(key, image)
+
+    def add_image(self, key, image):
+        if key in self.textures:
+            return self.textures[key]
         index = len(self.textures)
         self.textures[key] = index
         self.images[index] = image
@@ -138,33 +189,168 @@ class Generator:
             self.translucent.add(index)
         return index
 
-    def shape(self, model_ref, owner, x=0, y=0):
+    def tile(self, layers, quarter_turns):
+        """A 16 x 16 texture: these (texture, tint) drawn over one another, turned clockwise."""
+        images = [self.images[index] for index in layers]
+        out = Image.new("RGBA", (16, 16))
+        for image in images:
+            image = image if image.size == (16, 16) else image.resize((16, 16), Image.NEAREST)
+            out = Image.alpha_composite(out, image)
+        return out.rotate(-90 * quarter_turns, expand=True) if quarter_turns else out
+
+    def rule(self, parts, owner):
+        """(shape, x, y) drawing these (model, x, y, uvlock) together: the shape, and the turns left to the extension."""
+        if len(parts) == 1:
+            model, x, y, uvlock = parts[0]
+            _, elements = self.assets.model(model)
+            if not elements:
+                return None
+            if self.is_plain(elements):
+                # One box: a locked texture doesn't turn with its block, so that box is turned here
+                shape = self.box(model, owner, x, y) if uvlock else self.box(model, owner)
+                return None if shape is None else (shape, 0, 0) if uvlock else (shape, x, y)
+            shape = self.baked([(model, 0, 0)], owner)
+            return None if shape is None else (shape, x, y)
+        # Connected blocks: the same shape turned a quarter is the same geometry
+        turned = []
+        for turn in (0, 90, 180, 270):
+            turned.append((sorted((m, x, (y - turn) % 360) for m, x, y, _ in parts), turn))
+        parts, turn = min(turned)
+        shape = self.baked(parts, owner)
+        return None if shape is None else (shape, 0, turn)
+
+    @staticmethod
+    def is_plain(elements):
+        if len(elements) != 1 or element_rotation(elements[0]):
+            return False
+        element = elements[0]
+        for name, face in element.get("faces", {}).items():
+            if face.get("rotation"):
+                return False
+            uv = face.get("uv")
+            if uv and any(abs(a - b) > 0.01 for a, b in zip(uv, default_uv(name, element["from"], element["to"]))):
+                return False
+        return True
+
+    def baked(self, parts, owner):
+        """The shape of models drawn with a geometry of their own, every box of them."""
+        tiles, cubes, translucent = [], [], False
+        for model, x, y in parts:
+            textures, elements = self.assets.model(model)
+            boxes = []   # [element, {face: [layers, uv, turns]}]
+            for element in elements or []:
+                faces = {}
+                flat = [a == b for a, b in zip(element["from"], element["to"])]
+                for name in FACES:
+                    face = element.get("faces", {}).get(name)
+                    texture = face and resolve_texture(textures, face.get("texture", ""))
+                    if not texture:
+                        continue
+                    # The pack draws both sides of a face: the back of a flat box would fight with its front
+                    axis = [i for i in range(3) if NORMALS[name][i]][0]
+                    if flat[axis] and any(NORMALS[other][axis] for other in faces):
+                        continue
+                    tint = TINTS.get(owner, FOLIAGE) if "tintindex" in face else None
+                    index = self.texture(texture, tint)
+                    if index < 0:
+                        continue
+                    uv = face.get("uv") or default_uv(name, element["from"], element["to"])
+                    faces[name] = [[index], list(uv), face.get("rotation", 0) // 90]
+                if not faces:
+                    continue
+                # A second box right on the first (the tinted sides of a grass block) is painted over its textures
+                under = next((b for b in boxes if b[0]["from"] == element["from"] and b[0]["to"] == element["to"]
+                              and element_rotation(b[0]) == element_rotation(element)), None)
+                if under and all(n not in under[1] or under[1][n][1:] == f[1:] for n, f in faces.items()):
+                    for name, face in faces.items():
+                        if name in under[1]:
+                            under[1][name][0] += face[0]
+                        else:
+                            under[1][name] = face
+                    continue
+                boxes.append([element, faces])
+            for element, faces in boxes:
+                (x1, y1, z1), (x2, y2, z2) = element["from"], element["to"]
+                rotation = element_rotation(element)
+                if rotation and element["rotation"].get("rescale"):
+                    angles, origin = rotation
+                    around = [i for i in range(3) if angles[i]]
+                    if len(around) == 1:
+                        grow = 1 / math.cos(math.radians(abs(angles[around[0]])))
+                        a, b = [x1, y1, z1], [x2, y2, z2]
+                        for i in range(3):
+                            if i != around[0]:
+                                a[i] = origin[i] + (a[i] - origin[i]) * grow
+                                b[i] = origin[i] + (b[i] - origin[i]) * grow
+                        (x1, y1, z1), (x2, y2, z2) = a, b
+                # Bedrock's bone space has Z flipped against Java's, and turns the other way around X
+                cube = {"origin": [number(x1), number(y1), number(-z2)],
+                        "size": [number(x2 - x1), number(y2 - y1), number(z2 - z1)], "uv": {}}
+                if rotation:
+                    (ax, ay, az), (ox, oy, oz) = rotation
+                    cube["pivot"] = [number(ox), number(oy), number(-oz)]
+                    cube["rotation"] = [number(ax), number(-ay), number(-az)]
+                elif x or y:
+                    # A part turned by the blockstate, around the block's centre. On the cube itself: the client shares a
+                    # bone's own rotation between geometries that name it the same
+                    cube["pivot"] = [8, 8, -8]
+                    cube["rotation"] = [-x, y, 0]
+                for name, (layers, uv, turns) in faces.items():
+                    tile = (tuple(layers), turns % 4)
+                    if tile not in tiles:
+                        tiles.append(tile)
+                    if any(layer in self.translucent for layer in layers[:1]):
+                        translucent = True
+                    u1, v1, u2, v2 = turned_uv(uv, turns)
+                    cube["uv"][BEDROCK_FACE[name]] = {"uv": [number(u1 + 16 * tiles.index(tile)), number(v1)],
+                                                     "uv_size": [number(u2 - u1), number(v2 - v1)]}
+                cubes.append(cube)
+        return self.shape(tiles, cubes, translucent) if cubes else None
+
+    def shape(self, tiles, cubes, translucent):
+        """The number of a shape: tiles are (textures drawn over one another, quarter turns), side by side."""
+        if len(tiles) == 1 and len(tiles[0][0]) == 1 and tiles[0][1] == 0 and self.images[tiles[0][0][0]].size == (16, 16):
+            texture = tiles[0][0][0]
+        else:
+            sheet = Image.new("RGBA", (16 * len(tiles), 16))
+            for i, (layers, turns) in enumerate(tiles):
+                sheet.paste(self.tile(layers, turns), (16 * i, 0))
+            texture = self.add_image(tuple(tiles), sheet)
+        key = (self.geometry(len(tiles), cubes), texture, 1 if translucent else 0)
+        return self.shapes.setdefault(key, len(self.shapes))
+
+    def box(self, model_ref, owner, x=0, y=0):
+        """The shape of a model of one plain box, turned by the blockstate with its textures left upright."""
         textures, elements = self.assets.model(model_ref)
-        if not elements:
-            return None
-        element = main_element(elements)
+        element = elements[0]
         rot = rotation_matrix(x, y)
         corners = [apply(rot, (cx - 8, cy - 8, cz - 8)) for cx in (element["from"][0], element["to"][0])
                    for cy in (element["from"][1], element["to"][1]) for cz in (element["from"][2], element["to"][2])]
         lo = [min(c[i] for c in corners) + 8 for i in range(3)]
         hi = [max(c[i] for c in corners) + 8 for i in range(3)]
-        faces = {f: -1 for f in FACES}
-        flags = 0
+        faces = {}
         for name, face in element.get("faces", {}).items():
             texture = resolve_texture(textures, face.get("texture", ""))
-            if texture is None:
-                continue
-            tint = TINTS.get(owner, FOLIAGE) if "tintindex" in face else None
-            index = self.texture(texture, tint)
-            if index < 0:
-                continue
-            faces[DIRECTION[apply(rot, NORMALS[name])]] = index
-            if index in self.translucent:
-                flags |= 1
-        if all(i < 0 for i in faces.values()):
+            index = self.texture(texture, TINTS.get(owner, FOLIAGE) if "tintindex" in face else None) if texture else -1
+            if index >= 0:
+                faces[DIRECTION[apply(rot, NORMALS[name])]] = index
+        return self.plain(lo, hi, faces)
+
+    def plain(self, lo, hi, faces):
+        """The shape of a box with Java's default UVs and this texture per face."""
+        if not faces:
             return None
-        key = tuple(round(v, 4) for v in lo + hi) + tuple(faces[f] for f in FACES) + (flags,)
-        return self.shapes.setdefault(key, len(self.shapes))
+        tiles, uv = [], {}
+        for name in FACES:
+            if name not in faces:
+                continue
+            tile = ((faces[name],), 0)
+            if tile not in tiles:
+                tiles.append(tile)
+            u1, v1, u2, v2 = default_uv(name, lo, hi)
+            uv[BEDROCK_FACE[name]] = {"uv": [number(u1 + 16 * tiles.index(tile)), number(v1)], "uv_size": [number(u2 - u1), number(v2 - v1)]}
+        cube = {"origin": [number(lo[0]), number(lo[1]), number(-hi[2])], "size": [number(b - a) for a, b in zip(lo, hi)], "uv": uv}
+        return self.shape(tiles, [cube], any(index in self.translucent for index in faces.values()))
 
 
 def condition(when):
@@ -179,6 +365,49 @@ def condition(when):
             merged.update(w)
         return condition(merged)
     return ",".join(f"{k}={v}" for k, v in when.items())
+
+
+def combinations(multipart, most=64):
+    """(condition, parts shown) for every state of a connected block, when they are few enough. A wall's low and tall sides
+    count as the same: low."""
+    def alternatives(when):
+        if not when:
+            return [{}]
+        for word in ("OR", "or"):
+            if word in when:
+                return [a for w in when[word] for a in alternatives(w)]
+        for word in ("AND", "and"):
+            if word in when:
+                out = [{}]
+                for w in when[word]:
+                    out = [{**a, **b} for a in out for b in alternatives(w)]
+                return out
+        return [{k: str(v).lower().split("|") for k, v in when.items()}]
+
+    rules = [(alternatives(p.get("when")), p["apply"]) for p in multipart]
+    values = {}
+    for rule, _ in rules:
+        for alternative in rule:
+            for name, allowed in alternative.items():
+                values.setdefault(name, set()).update(allowed)
+    for name, found in values.items():
+        if found & {"true", "false"}:
+            found |= {"true", "false"}
+        if found & {"low", "tall"}:
+            found.discard("tall")
+            found |= {"none", "low"}
+    names = sorted(values)
+    if not names or math.prod(len(values[n]) for n in names) > most:
+        return []
+    out = []
+    for combination in itertools.product(*(sorted(values[n]) for n in names)):
+        state = dict(zip(names, combination))
+        parts = [apply_ for rule, apply_ in rules
+                 if any(all(state[k] in allowed for k, allowed in a.items()) for a in rule)]
+        if parts:
+            when = ",".join(f"{k}={'low|tall' if v == 'low' else v}" for k, v in state.items())
+            out.append((when, parts))
+    return out
 
 
 def main():
@@ -200,19 +429,20 @@ def main():
         owner = block.split(":")[1]
         data = assets.json(path)
         found = False
-        if "variants" in data:
-            for key, apply_ in data["variants"].items():
-                apply_ = apply_[0] if isinstance(apply_, list) else apply_
-                shape = gen.shape(apply_["model"], owner, apply_.get("x", 0), apply_.get("y", 0))
-                if shape is not None:
-                    lines.append(f"variant\t{block}\t{key}\t{shape}")
-                    found = True
-        for part in data.get("multipart", []):
-            apply_ = part["apply"][0] if isinstance(part["apply"], list) else part["apply"]
-            shape = gen.shape(apply_["model"], owner, apply_.get("x", 0), apply_.get("y", 0))
-            if shape is not None:
-                lines.append(f"part\t{block}\t{condition(part.get('when'))}\t{shape}")
-                found = True
+        def line(kind, when, parts):
+            rule = gen.rule([(a["model"], a.get("x", 0), a.get("y", 0), a.get("uvlock", False)) for a in parts], owner)
+            if rule is not None:
+                lines.append(f"{kind}\t{block}\t{when}\t" + "\t".join(map(str, rule)))
+            return rule is not None
+
+        first = lambda a: a[0] if isinstance(a, list) else a
+        for key, apply_ in data.get("variants", {}).items():
+            found |= line("variant", key, [first(apply_)])
+        if "multipart" in data:
+            for when, parts in combinations(data["multipart"]):
+                found |= line("variant", when, [first(p) for p in parts])
+            for part in data["multipart"]:
+                found |= line("part", condition(part.get("when")), [first(part["apply"])])
         if not found:
             missing.append(block)
 
@@ -226,20 +456,30 @@ def main():
         # Only 3D models: flat item sprites are drawn fine by the item rig already
         if not elements or model["model"].split(":")[-1].startswith("item/generated"):
             continue
-        shape = gen.shape(model["model"], item.split(":")[1])
-        if shape is not None:
-            lines.append(f"item\t{item}\t{shape}")
+        rule = gen.rule([(model["model"], 0, 0, False)], item.split(":")[1])
+        if rule is not None:
+            lines.append(f"item\t{item}\t{rule[0]}")
             items += 1
+
+    for chest, like in CHESTS.items():
+        texture = gen.texture(f"minecraft:block/{like}", None)
+        if texture >= 0:
+            lines.append(f"standin\tminecraft:{chest}\t{gen.plain([1, 0, 1], [15, 14, 15], {f: texture for f in FACES})}")
 
     shape_lines = [f"shape\t{index}\t" + "\t".join(str(v) for v in key) for key, index in sorted(gen.shapes.items(), key=lambda kv: kv[1])]
     out = root / "src/main/resources/block_render.tsv"
     out.write_text("# Generated by tools/block_renderer/generate.py - do not edit\n"
-                   "# shape: index, box from xyz, box to xyz (pixels), face textures n s e w u d (-1 = none), flags (1 = translucent)\n"
+                   "# shape: index, geometry, texture, flags (1 = translucent, 4 = flat item, 8 = held like a tool)\n"
+                   "# variant, part: block, state, shape, blockstate rotation x and y left to turn\n"
                    + "\n".join(shape_lines + lines) + "\n")
 
     write_pack(root / "pack", gen)
     print(f"blocks: {len(blockstates) - len(missing)} of {len(blockstates)} (no model box: {len(missing)}), "
-          f"block items: {items}, shapes: {len(gen.shapes)}, textures: {len(gen.textures)} ({len(gen.translucent)} translucent)")
+          f"block items: {items}, shapes: {len(gen.shapes)}, geometries: {len(gen.geometries)}, textures: {len(gen.textures)} ({len(gen.translucent)} translucent)")
+
+
+# The first geometries of the pack, for player heads: without and with a hat
+HEADS = ("head", "hat")
 
 
 def write_pack(pack, gen):
@@ -251,52 +491,36 @@ def write_pack(pack, gen):
         image.save(textures_dir / f"{index}.png", optimize=True)
     count = len(gen.textures)
 
-    # One geometry per face: the shared bone chain and a unit cube centred on its last bone with only that face
+    # Every geometry has the same bones: the display's translation and left rotation, its scale, its right rotation
     geometries = []
-    for face in FACES:
+    for description, index in gen.geometries.items():
+        tiles, cubes, size = json.loads(description)
         geometries.append({
-            "description": {"identifier": f"geometry.geyser_block_{face}", "texture_width": 16, "texture_height": 16,
+            "description": {"identifier": f"geometry.geyser_model_{index}", "texture_width": size * tiles, "texture_height": size,
                             "visible_bounds_width": 16, "visible_bounds_height": 16, "visible_bounds_offset": [0, 0, 0]},
             "bones": [
                 {"name": "block_left", "pivot": [0, 0, 0]},
                 {"name": "block_scale", "parent": "block_left", "pivot": [0, 0, 0]},
-                {"name": "block_right", "parent": "block_scale", "pivot": [0, 0, 0]},
-                {"name": "block_shape", "parent": "block_right", "pivot": [0, 0, 0], "cubes": [
-                    {"origin": [-8, -8, -8], "size": [16, 16, 16],
-                     "uv": {BEDROCK_FACE[face]: {"uv": [0, 0], "uv_size": [16, 16]}}}]},
+                {"name": "block_right", "parent": "block_scale", "pivot": [0, 0, 0], "cubes": cubes},
             ],
         })
     (pack / "models/entity/geyser_block.geo.json").write_text(json.dumps(
-        {"format_version": "1.12.0", "minecraft:geometry": geometries}, indent="\t"))
+        {"format_version": "1.12.0", "minecraft:geometry": geometries}, separators=(",", ":")))
 
     p = lambda name: f"q.property('geyser:{name}')"
-    # Box in pixels; centred models (item displays) are shifted by -8 on every axis, Java's UVs aren't
-    off = f"(math.mod(math.floor({p('b_flags')} / 2), 2) * 8)"
-    x1, y1, z1, x2, y2, z2 = (f"({p(n)} + {off})" for n in ("bx1", "by1", "bz1", "bx2", "by2", "bz2"))
-    # Java's default UV for each face of a box: [u1, v1, u2, v2]
-    uvs = {
-        "north": (f"16 - {x2}", f"16 - {y2}", f"16 - {x1}", f"16 - {y1}"),
-        "south": (x1, f"16 - {y2}", x2, f"16 - {y1}"),
-        "east": (f"16 - {z2}", f"16 - {y2}", f"16 - {z1}", f"16 - {y1}"),
-        "west": (z1, f"16 - {y2}", z2, f"16 - {y1}"),
-        "up": (x1, z1, x2, z2),
-        "down": (x1, f"16 - {z2}", x2, f"16 - {z1}"),
-    }
-    texture_array = [f"Texture.t{i}" for i in range(count)]
-    controllers = {}
-    for face in FACES:
-        u1, v1, u2, v2 = uvs[face]
-        controllers[f"controller.render.geyser_block_{face}"] = {
-            "arrays": {"textures": {"Array.textures": texture_array},
-                       "materials": {"Array.materials": ["Material.cutout", "Material.blend"]}},
-            "geometry": f"Geometry.block_{face}",
-            "materials": [{"*": f"Array.materials[math.mod({p('b_flags')}, 2)]"}],
-            "textures": [f"Array.textures[{p('bf_' + SHORT[face])}]"],
-            "uv_anim": {"offset": [f"({u1}) / 16", f"({v1}) / 16"],
-                        "scale": [f"(({u2}) - ({u1})) / 16", f"(({v2}) - ({v1})) / 16"]},
-        }
     (pack / "render_controllers/geyser_block.render_controllers.json").write_text(json.dumps(
-        {"format_version": "1.8.0", "render_controllers": controllers}, indent="\t"))
+        {"format_version": "1.8.0", "render_controllers": {"controller.render.geyser_block": {
+            "arrays": {"textures": {"Array.textures": [f"Texture.t{i}" for i in range(count)]},
+                       "geometries": {"Array.geometries": [f"Geometry.m{i}" for i in range(len(gen.geometries))]},
+                       "materials": {"Array.materials": ["Material.cutout", "Material.blend"]}},
+            "geometry": f"Array.geometries[{p('b_model')}]",
+            "materials": [{"*": f"Array.materials[{p('b_blend')}]"}],
+            "textures": [f"Array.textures[{p('b_texture')}]"],
+        },
+            # Every player head is a tile of one image, made by the extension (HeadPack), which also writes "uv_anim"
+            **{f"controller.render.geyser_{name}": {"geometry": f"Geometry.m{i}", "materials": [{"*": "Material.tile"}],
+                                                    "textures": ["Texture.heads"]} for i, name in enumerate(HEADS)},
+        }}, indent="\t"))
 
     (pack / "animations/geyser_block.animation.json").write_text(json.dumps({
         "format_version": "1.8.0",
@@ -304,24 +528,21 @@ def write_pack(pack, gen):
             "block_left": {"position": [p("t_x"), p("t_y"), p("t_z")], "rotation": [p("r_x"), p("r_y"), p("r_z")]},
             "block_scale": {"scale": [p("s_x"), p("s_y"), p("s_z")]},
             "block_right": {"rotation": [p("b_rrx"), p("b_rry"), p("b_rrz")]},
-            "block_shape": {
-                "position": [f"({p('bx1')} + {p('bx2')}) / 2", f"({p('by1')} + {p('by2')}) / 2", f"-({p('bz1')} + {p('bz2')}) / 2"],
-                "scale": [f"({p('bx2')} - {p('bx1')}) / 16", f"({p('by2')} - {p('by1')}) / 16", f"({p('bz2')} - {p('bz1')}) / 16"],
-            },
         }}},
     }, indent="\t"))
 
-    block_textures = {f"t{i}": f"textures/geyser_display/blocks/{i}" for i in range(count)}
-    block_geometry = {f"block_{face}": f"geometry.geyser_block_{face}" for face in FACES}
-    block_materials = {"cutout": "entity_alphatest", "blend": "entity_alphablend"}
-    face_controllers = lambda extra: [{f"controller.render.geyser_block_{face}": f"{extra}{p('bf_' + SHORT[face])} >= 0"} for face in FACES]
-
+    renderers = lambda also: [{f"controller.render.geyser_{name}": f"{also}{p('b_model')} == {i}"} for i, name in enumerate(HEADS)] + [
+        {"controller.render.geyser_block": f"{also}{p('b_model')} >= {len(HEADS)}"}]
+    block_textures = {"heads": "textures/geyser_display/heads"} | {f"t{i}": f"textures/geyser_display/blocks/{i}" for i in range(count)}
+    block_geometry = {f"m{i}": f"geometry.geyser_model_{i}" for i in range(len(gen.geometries))}
+    # conduit_wind is entity_alphatest with "uv_anim", which entity_alphatest ignores
+    block_materials = {"cutout": "entity_alphatest", "blend": "entity_alphablend", "tile": "conduit_wind"}
     block_entity = {"format_version": "1.10.0", "minecraft:client_entity": {"description": {
         "identifier": "geyser:block_display", "min_engine_version": "1.8.0",
         "materials": block_materials, "textures": block_textures, "geometry": block_geometry,
         "animations": {"block": "animation.geyser_block"},
         "scripts": {"animate": ["block"]},
-        "render_controllers": face_controllers(""),
+        "render_controllers": renderers(""),
         "enable_attachables": False,
     }}}
     (pack / "entity/block_display.entity.json").write_text(json.dumps(block_entity, indent=4))
@@ -342,7 +563,7 @@ def write_pack(pack, gen):
         {"debug": rig},
         {"block": f"{p('b_mode')} == 1"},
     ]
-    d["render_controllers"] = [{"controller.render.display": rig}] + face_controllers(f"{p('b_mode')} == 1 && ")
+    d["render_controllers"] = [{"controller.render.display": rig}] + renderers(f"{p('b_mode')} == 1 && ")
     item_path.write_text(json.dumps(item_entity, indent=4))
 
 

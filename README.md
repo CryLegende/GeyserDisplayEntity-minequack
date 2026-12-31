@@ -108,6 +108,17 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 - `text-displays.max-distance` passe de 10 à 24 blocs : pas plus de travail pour la carte graphique, et le nom des box se lit dès l'arrivée.
 - `block-displays.force-cube` passe à `true` : depuis Bedrock 1.26.70, un `falling_block` oublie le sens de son bloc (une bûche couchée se dressait).
 
+**Modifié pour SkyHand le 31/12/2026 (1.0.17-skyhand.7) :** un bloc affiché a sa vraie forme et son vrai sens, et se dessine en une fois.
+- Le pack ne dessinait que la plus grosse boîte de chaque bloc, avec l'image posée comme sur un cube : un escalier devenait une dalle, une barrière un poteau, et une chaîne, une bougie, un bouton ou une lanterne n'étaient presque pas visibles. Chaque modèle a maintenant sa géométrie dans le pack, avec toutes ses boîtes, leurs rotations et la place de leurs images (`Generator.baked` de `tools/block_renderer/generate.py`). Les blocs de même forme partagent la même : 690 géométries pour tout le jeu.
+- Une seule image et un seul dessin par bloc et par tête. Il y en avait six, un par face, chacun avec ses calculs à chaque image. Un bloc qui montre plusieurs textures les a côte à côte dans une image ; toutes les têtes sont les cases d'une seule grande image (`HeadPack`), au lieu de six petites images chacune. L'extension envoie deux numéros, `geyser:b_model` et `geyser:b_texture`, à la place d'une boîte et de six faces.
+- La rotation donnée par l'état du bloc (`x` et `y` de son fichier `blockstates`) est faite par l'extension, qui tourne le bloc entier autour de son centre : les cerclages d'un tonneau couché et l'écorce d'une bûche couchée sont dans le bon sens (`BlockShapes.Drawn`).
+- Barrières, murets, vitres et barreaux : toutes les pièces reliées sont dessinées ensemble. Un côté haut d'un muret est dessiné bas, et un bloc qui a plus de 64 états reliés (redstone, bibliothèque ciselée) garde sa pièce principale.
+- Une rotation propre à un os ne marche pas : le jeu la partage entre les géométries dont les os ont le même nom. Elle est donc mise sur les cubes.
+- `entity_alphatest` ignore `uv_anim` : les têtes utilisent `conduit_wind`, le même avec `USE_UV_ANIM`. L'image des têtes tient dans 2048 pixels jusqu'à 10 700 têtes (3 750 aujourd'hui).
+- Mesuré le 31/12 sur PC au spawn, sans limite d'images : 77 images par seconde, contre 41 à 50 avant. Le pack se télécharge et s'installe en 10 s.
+- Restent absents : bannières, panneaux, lits et ce que le jeu dessine sans modèle. Les coffres gardent leur boîte de remplacement. Un objet qui a sa propre pose (une enclume dans un cadre) prend celle d'un bloc ordinaire.
+- `tools/pot_shape.py` est retiré : un pot de fleurs a maintenant toutes ses boîtes.
+
 ## Construire
 
 Il faut le JDK 21 ou plus, le jar de Geyser que l'on fait tourner (ici `Geyser-Velocity`) et `velocity.jar`, pour la bibliothèque adventure.
