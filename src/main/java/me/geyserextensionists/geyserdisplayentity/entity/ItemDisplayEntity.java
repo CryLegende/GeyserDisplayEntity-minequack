@@ -157,6 +157,9 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     private static final float CULL_MARGIN_MOVING = 8f;
     private boolean culled;
     private int cullTicks = Math.floorMod(entityId, CULL_TICKS);
+    // SkyHand: what carries this display on a player (see CarrierEntity), and the seat Geyser gave it there
+    private CarrierEntity carrier;
+    private Vector3f seatOnVehicle = Vector3f.ZERO;
     // (banc seulement : -Dgde.debugMoves=true)
     private static final boolean DEBUG_MOVES = Boolean.getBoolean("gde.debugMoves");
 
@@ -185,6 +188,10 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
         if (head != null) {
             head.despawnEntity();
             head = null;
+        }
+        if (carrier != null) {
+            carrier.despawnEntity();
+            carrier = null;
         }
         super.despawnEntity();
     }
@@ -286,7 +293,13 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
             GeyserDisplayEntity.getExtension().logger().info("relink id=" + entityId + " kind=" + kind + " vehicle="
                     + (vehicle == null ? "-" : vehicle.getEntityId()) + " passengers=" + passengers.size());
         }
-        if (vehicle != null && vehicle.isValid()) link(vehicle, this);
+        if (vehicle != null && vehicle.isValid()) {
+            link(vehicle, this);
+            if (needsCarrier()) {
+                rideCarrier();
+                super.updateBedrockMetadata();
+            }
+        }
         for (Entity passenger : passengers) {
             if (passenger == null || !passenger.isValid()) continue;
             link(this, passenger);
@@ -296,10 +309,40 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
 
     private void link(Entity mount, Entity rider) {
         boolean first = !mount.getPassengers().isEmpty() && mount.getPassengers().get(0) == rider;
+        link(mount, rider, first ? EntityLinkData.Type.RIDER : EntityLinkData.Type.PASSENGER);
+    }
+
+    private void link(Entity mount, Entity rider, EntityLinkData.Type type) {
         SetEntityLinkPacket linkPacket = new SetEntityLinkPacket();
-        linkPacket.setEntityLink(new EntityLinkData(mount.geyserId(), rider.geyserId(),
-                first ? EntityLinkData.Type.RIDER : EntityLinkData.Type.PASSENGER, false, false, 0f));
+        linkPacket.setEntityLink(new EntityLinkData(mount.geyserId(), rider.geyserId(), type, false, false, 0f));
         session.sendUpstreamPacket(linkPacket);
+    }
+
+    private boolean needsCarrier() {
+        return valid && kind == Kind.BLOCK_CUBE && vehicle != null && vehicle.isValid() && !(vehicle instanceof SlotDisplayEntity);
+    }
+
+    // SkyHand: Geyser has just put this display on its vehicle; it goes on the carrier, which takes its seat. Done again
+    // each time Geyser links them, as when the server sends the same passengers once more
+    private void rideCarrier() {
+        if (carrier == null) {
+            carrier = new CarrierEntity(session, rigDefinition, position);
+            carrier.setRiderSeatPosition(seatOnVehicle);
+            carrier.spawnEntity();
+        } else {
+            carrier.setRiderSeatPosition(seatOnVehicle);
+            carrier.updateBedrockMetadata();
+        }
+        link(vehicle, this, EntityLinkData.Type.REMOVE);
+        link(vehicle, carrier, EntityLinkData.Type.PASSENGER);
+        link(carrier, this, EntityLinkData.Type.RIDER);
+        super.setRiderSeatPosition(Vector3f.ZERO);
+    }
+
+    private void leaveCarrier() {
+        link(carrier, this, EntityLinkData.Type.REMOVE);
+        carrier.despawnEntity();
+        carrier = null;
     }
 
     // Geyser seats a rider above the vehicle's hitbox, but Java draws a display riding another display right at the
@@ -308,8 +351,11 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
     public void setRiderSeatPosition(Vector3f position) {
         if (vehicle instanceof SlotDisplayEntity) {
             position = vehicle.getPosition().add(bedrockPosition().sub(this.position)).sub(vehicle.bedrockPosition());
+        } else {
+            seatOnVehicle = position;
         }
         super.setRiderSeatPosition(position);
+        if (needsCarrier()) rideCarrier();
         // MineQuack: now riding something that moves, a falling block becomes a cube (see ridesMover)
         if (valid && kind != null && kind != wantedKind()) respawn();
     }
@@ -391,6 +437,7 @@ public class ItemDisplayEntity extends SlotDisplayEntity implements Tickable {
         // The seat depends on where both this display and its vehicle are drawn
         if (vehicle instanceof SlotDisplayEntity) setRiderSeatPosition(Vector3f.ZERO);
         super.updateBedrockMetadata();
+        if (carrier != null && !needsCarrier()) leaveCarrier();
         for (Entity passenger : passengers) {
             if (passenger instanceof ItemDisplayEntity display && display.isValid()) display.updateSeat();
         }

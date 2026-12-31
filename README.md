@@ -130,6 +130,9 @@ Ce code est une œuvre dérivée, sous la même licence ([LICENSE](LICENSE), GNU
 **Modifié pour SkyHand le 31/12/2026 (1.0.17-skyhand.10) :** un texte affiché ne perd plus la fin d'une ligne.
 - Geyser coupe lui-même les lignes et compte certaines lettres plus larges que la police de Java (espace insécable, guillemets, accents fins) : « Acheter 1 750 000 SHC » devenait « SH » puis « C ». La largeur de ligne grandit de ce qui est compté en trop (`FittedTextDisplayEntity.TOO_WIDE`).
 
+**Modifié pour SkyHand le 31/12/2026 (1.0.17-skyhand.11) :** un modèle porté par un joueur (compagnon) garde son corps d'un seul morceau.
+- Bedrock tourne ce qui est monté sur un joueur avec le corps de ce joueur, en plus de la rotation dessinée : la première pièce, montée sur lui, se détachait des autres, montées sur elle. Une entité vide, connue de Bedrock seul, se place entre le joueur et cette pièce (`CarrierEntity`). Le pack ne change pas.
+
 ## Construire
 
 Il faut le JDK 21 ou plus, le jar de Geyser que l'on fait tourner (ici `Geyser-Velocity`) et `velocity.jar`, pour la bibliothèque adventure.
